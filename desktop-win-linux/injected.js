@@ -13,7 +13,88 @@ module.exports = function buildInjectedScript(tabIndex) {
       focusMode: false,
       hideComments: false,
       hideSidebar: false,
-      cleanUI: false
+      cleanUI: false,
+      eqPreset: 'flat',
+      volumeBoost: 1.0,
+      audioOnly: false,
+      customCSS: ''
+    };
+
+    // Web Audio EQ & Volume Booster
+    let audioCtx = null, sourceNode = null, bassFilter = null, midFilter = null, trebleFilter = null, gainNode = null, attachedVideo = null;
+    const EQ_PRESETS = {
+      flat: [0, 0, 0],
+      bassBoost: [8, 0, 1],
+      vocalClarity: [-3, 6, 3],
+      acoustic: [3, 2, 4],
+      lateNight: [-5, 4, -2]
+    };
+
+    function applyAudioFX() {
+      const v = document.querySelector('video');
+      if (!v) return;
+      const cfg = window.__tubeStreamConfig;
+      const needsFX = (cfg.eqPreset && cfg.eqPreset !== 'flat') || (cfg.volumeBoost && cfg.volumeBoost > 1.01);
+      if (!needsFX && !audioCtx) return;
+      try {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return;
+          audioCtx = new AC();
+          bassFilter = audioCtx.createBiquadFilter(); bassFilter.type = 'lowshelf'; bassFilter.frequency.value = 180;
+          midFilter = audioCtx.createBiquadFilter(); midFilter.type = 'peaking'; midFilter.frequency.value = 1400; midFilter.Q.value = 1.0;
+          trebleFilter = audioCtx.createBiquadFilter(); trebleFilter.type = 'highshelf'; trebleFilter.frequency.value = 4500;
+          gainNode = audioCtx.createGain();
+          bassFilter.connect(midFilter); midFilter.connect(trebleFilter); trebleFilter.connect(gainNode); gainNode.connect(audioCtx.destination);
+        }
+        if (attachedVideo !== v) {
+          sourceNode = audioCtx.createMediaElementSource(v);
+          sourceNode.connect(bassFilter);
+          attachedVideo = v;
+        }
+        if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+        const gains = EQ_PRESETS[cfg.eqPreset] || [0, 0, 0];
+        bassFilter.gain.value = gains[0];
+        midFilter.gain.value = gains[1];
+        trebleFilter.gain.value = gains[2];
+        gainNode.gain.value = Math.max(1.0, Math.min(3.0, cfg.volumeBoost || 1.0));
+      } catch (_) {}
+    }
+
+    // A-B Section Looper
+    let loopA = null, loopB = null;
+    function fmtTime(s) {
+      const m = Math.floor(s / 60), sec = Math.floor(s % 60);
+      return m + ':' + (sec < 10 ? '0' : '') + sec;
+    }
+    window.__tsSetLoopA = function() {
+      const v = document.querySelector('video'); if (!v) return;
+      loopA = v.currentTime;
+      if (loopB !== null && loopB <= loopA) loopB = null;
+      window.__tubeStreamToast('Loop Start (A): ' + fmtTime(loopA));
+    };
+    window.__tsSetLoopB = function() {
+      const v = document.querySelector('video'); if (!v) return;
+      if (loopA === null) { window.__tubeStreamToast('Set Loop Start (A) first'); return; }
+      loopB = v.currentTime;
+      if (loopB <= loopA) { loopB = null; window.__tubeStreamToast('Point B must be after Point A'); return; }
+      window.__tubeStreamToast('Looping ' + fmtTime(loopA) + ' → ' + fmtTime(loopB));
+    };
+    window.__tsClearLoop = function() {
+      loopA = null; loopB = null;
+      window.__tubeStreamToast('A–B Loop cleared');
+    };
+
+    // Clean Video Frame Snapshot
+    window.__tsCaptureSnapshotDataURL = function() {
+      const v = document.querySelector('video');
+      if (!v || !v.videoWidth || !v.videoHeight) return null;
+      try {
+        const c = document.createElement('canvas');
+        c.width = v.videoWidth; c.height = v.videoHeight;
+        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        return c.toDataURL('image/png');
+      } catch (_) { return null; }
     };
 
     window.__tubeStreamToast = function(text) {
@@ -67,6 +148,10 @@ module.exports = function buildInjectedScript(tabIndex) {
       if (cfg.cleanUI) {
         css += 'ytd-banner-promo-renderer, ytd-statement-banner-renderer, ytd-mealbar-promo-renderer, ytmusic-mealbar-promo-renderer, #masthead-ad, ytd-ad-slot-renderer, ytd-in-feed-ad-layout-renderer, ytd-promoted-sparkles-web-renderer { display: none !important; }';
       }
+      if (cfg.audioOnly && location.hostname === 'www.youtube.com') {
+        css += '#movie_player video { opacity: 0.02 !important; } #movie_player::before { content: "🎧  Audio-Only Mode (Battery Saver)"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at center, #1c1c26, #0a0a0e); color: #e5e7eb; font: 600 18px system-ui, sans-serif; pointer-events: none; z-index: 2; }';
+      }
+      if (cfg.customCSS) css += '\\n' + cfg.customCSS;
       if (style.textContent !== css) style.textContent = css;
     }
 
@@ -86,6 +171,7 @@ module.exports = function buildInjectedScript(tabIndex) {
       const prevWant = window.__tubeStreamConfig.focusMode || window.__tubeStreamConfig.hideSidebar;
       Object.assign(window.__tubeStreamConfig, cfg);
       applyCustomUI();
+      applyAudioFX();
       const want = window.__tubeStreamConfig.focusMode || window.__tubeStreamConfig.hideSidebar;
       if (want) syncTheaterMode(true);
       else if (prevWant && !want) syncTheaterMode(false);
@@ -95,6 +181,11 @@ module.exports = function buildInjectedScript(tabIndex) {
 
     setInterval(function() {
       applyCustomUI();
+      applyAudioFX();
+      const vLoop = document.querySelector('video');
+      if (vLoop && loopA !== null && loopB !== null && vLoop.currentTime >= loopB) {
+        vLoop.currentTime = loopA;
+      }
       if (window.__tubeStreamConfig.focusMode || window.__tubeStreamConfig.hideSidebar) syncTheaterMode(true);
       if (window.__tubeStreamConfig.adSkip) {
         for (const sel of ['.ytp-skip-ad-button', '.ytp-ad-skip-button', '.ytp-ad-skip-button-modern', '.ytp-ad-overlay-close-button']) {

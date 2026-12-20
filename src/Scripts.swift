@@ -15,8 +15,141 @@ func makeTubeStreamUserScript(tabRawValue: Int) -> String {
             focusMode: false,
             hideComments: false,
             hideSidebar: false,
-            cleanUI: false
+            cleanUI: false,
+            eqPreset: 'flat',
+            volumeBoost: 1.0,
+            audioOnly: false,
+            customCSS: ''
         };
+
+        // --- A-B Section Loop State ---
+        window.__tsLoopA = null;
+        window.__tsLoopB = null;
+        window.__tsSetLoopA = function() {
+            const v = document.querySelector('video');
+            if (!v) return;
+            window.__tsLoopA = v.currentTime;
+            if (window.__tsLoopB !== null && window.__tsLoopB <= window.__tsLoopA) window.__tsLoopB = null;
+            window.__tubeStreamToast('Loop Start (A): ' + formatTime(window.__tsLoopA));
+        };
+        window.__tsSetLoopB = function() {
+            const v = document.querySelector('video');
+            if (!v) return;
+            if (window.__tsLoopA === null) {
+                window.__tubeStreamToast('Set Loop Start (A) first (⌥⌘1)');
+                return;
+            }
+            if (v.currentTime <= window.__tsLoopA + 0.3) {
+                window.__tubeStreamToast('Loop End (B) must be after Start (A)');
+                return;
+            }
+            window.__tsLoopB = v.currentTime;
+            window.__tubeStreamToast('A–B Loop Active: ' + formatTime(window.__tsLoopA) + ' → ' + formatTime(window.__tsLoopB));
+        };
+        window.__tsClearLoop = function() {
+            window.__tsLoopA = null;
+            window.__tsLoopB = null;
+            window.__tubeStreamToast('A–B Loop Cleared');
+        };
+        function formatTime(sec) {
+            const s = Math.max(0, Math.floor(sec));
+            const m = Math.floor(s / 60);
+            const r = s % 60;
+            return m + ':' + (r < 10 ? '0' : '') + r;
+        }
+
+        // --- Clean Video Frame Snapshot ---
+        window.__tsCaptureSnapshot = function() {
+            const v = document.querySelector('video.html5-main-video') || document.querySelector('video');
+            if (!v || !v.videoWidth || !v.videoHeight) {
+                window.__tubeStreamToast('No active video frame to capture');
+                return;
+            }
+            try {
+                const canvas = document.createElement('canvas');
+                canvas.width = v.videoWidth;
+                canvas.height = v.videoHeight;
+                const ctx = canvas.getContext('2d');
+                ctx.drawImage(v, 0, 0, canvas.width, canvas.height);
+                const dataURL = canvas.toDataURL('image/png');
+                if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.tubeStream) {
+                    window.webkit.messageHandlers.tubeStream.postMessage({
+                        type: 'snapshot',
+                        dataURL: dataURL
+                    });
+                }
+            } catch (e) {
+                window.__tubeStreamToast('Could not capture frame');
+            }
+        };
+
+        // --- Web Audio Equalizer & Volume Booster ---
+        let audioCtx = null;
+        let audioNodeMap = new WeakMap();
+        let gainNode = null;
+        let bassFilter = null;
+        let midFilter = null;
+        let trebleFilter = null;
+
+        function ensureAudioGraph(video) {
+            if (!video) return false;
+            try {
+                if (!audioCtx) {
+                    const Ctx = window.AudioContext || window.webkitAudioContext;
+                    if (!Ctx) return false;
+                    audioCtx = new Ctx();
+                    bassFilter = audioCtx.createBiquadFilter();
+                    bassFilter.type = 'lowshelf';
+                    bassFilter.frequency.value = 120;
+
+                    midFilter = audioCtx.createBiquadFilter();
+                    midFilter.type = 'peaking';
+                    midFilter.frequency.value = 1200;
+                    midFilter.Q.value = 1.0;
+
+                    trebleFilter = audioCtx.createBiquadFilter();
+                    trebleFilter.type = 'highshelf';
+                    trebleFilter.frequency.value = 6000;
+
+                    gainNode = audioCtx.createGain();
+                    bassFilter.connect(midFilter);
+                    midFilter.connect(trebleFilter);
+                    trebleFilter.connect(gainNode);
+                    gainNode.connect(audioCtx.destination);
+                }
+                if (!audioNodeMap.has(video)) {
+                    const src = audioCtx.createMediaElementSource(video);
+                    src.connect(bassFilter);
+                    audioNodeMap.set(video, src);
+                }
+                if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+                return true;
+            } catch (_) {
+                return false;
+            }
+        }
+
+        function applyAudioSettings() {
+            const preset = window.__tubeStreamConfig.eqPreset || 'flat';
+            const boost = window.__tubeStreamConfig.volumeBoost || 1.0;
+            if (preset === 'flat' && Math.abs(boost - 1.0) < 0.01 && !audioCtx) return;
+
+            const v = document.querySelector('video.html5-main-video') || document.querySelector('video');
+            if (!ensureAudioGraph(v)) return;
+
+            const presets = {
+                flat:     { b: 0,  m: 0,  t: 0 },
+                bass:     { b: 8,  m: -1, t: 1 },
+                vocal:    { b: -2, m: 6,  t: 3 },
+                acoustic: { b: 3,  m: 2,  t: 4 },
+                night:    { b: -4, m: 2,  t: -3 }
+            };
+            const p = presets[preset] || presets.flat;
+            bassFilter.gain.value = p.b;
+            midFilter.gain.value = p.m;
+            trebleFilter.gain.value = p.t;
+            gainNode.gain.value = Math.max(0.5, Math.min(3.0, boost));
+        }
 
         // --- On-screen sleek toast ---
         window.__tubeStreamToast = function(text) {
@@ -64,7 +197,6 @@ func makeTubeStreamUserScript(tabRawValue: Int) -> String {
             const cfg = window.__tubeStreamConfig;
             let css = '';
 
-            // 1. Themes
             if (cfg.uiTheme === 'oled') {
                 css += `
                     html, body, ytd-app, #content, #page-manager, ytd-masthead, #container.ytd-masthead,
@@ -88,9 +220,7 @@ func makeTubeStreamUserScript(tabRawValue: Int) -> String {
                         backdrop-filter: blur(18px) !important;
                         -webkit-backdrop-filter: blur(18px) !important;
                     }
-                    ytd-thumbnail img, yt-image img {
-                        border-radius: 14px !important;
-                    }
+                    ytd-thumbnail img, yt-image img { border-radius: 14px !important; }
                 `;
             } else if (cfg.uiTheme === 'crimson') {
                 css += `
@@ -110,7 +240,6 @@ func makeTubeStreamUserScript(tabRawValue: Int) -> String {
                 `;
             }
 
-            // 2. Hide Shorts
             if (cfg.hideShorts) {
                 css += `
                     ytd-rich-shelf-renderer[is-shorts],
@@ -123,7 +252,6 @@ func makeTubeStreamUserScript(tabRawValue: Int) -> String {
                 `;
             }
 
-            // 3. Focus / Zen Mode (Center video, hide sidebar + comments + end cards)
             if (cfg.focusMode) {
                 css += `
                     #secondary, #secondary-inner, #comments, #chat, ytd-live-chat-frame,
@@ -138,7 +266,6 @@ func makeTubeStreamUserScript(tabRawValue: Int) -> String {
                 `;
             }
 
-            // 4. Individual Layout Toggles
             if (cfg.hideComments) {
                 css += `#comments { display: none !important; }`;
             }
@@ -166,14 +293,52 @@ func makeTubeStreamUserScript(tabRawValue: Int) -> String {
                     #clarify-box {
                         display: none !important;
                     }
-                    ytd-rich-item-renderer {
-                        border-radius: 14px !important;
+                    ytd-rich-item-renderer { border-radius: 14px !important; }
+                `;
+            }
+
+            // Audio-Only Mode (Battery Saver): collapse video visual canvas while keeping controls usable
+            if (cfg.audioOnly && window.__tubeStreamTab === 0) {
+                css += `
+                    video.html5-main-video {
+                        opacity: 0 !important;
+                        visibility: hidden !important;
+                    }
+                    #movie_player, .html5-video-player {
+                        background: radial-gradient(circle at center, #1f1422 0%, #0b0b0e 100%) !important;
+                    }
+                    #movie_player::after {
+                        content: "🎧 Audio-Only Mode (Battery Saver)";
+                        position: absolute;
+                        top: 50%;
+                        left: 50%;
+                        transform: translate(-50%, -50%);
+                        color: rgba(255,255,255,0.75);
+                        font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+                        font-size: 16px;
+                        font-weight: 600;
+                        pointer-events: none;
                     }
                 `;
             }
 
             if (style.textContent !== css) {
                 style.textContent = css;
+            }
+
+            // User Custom CSS
+            const customId = '__ts_user_custom_css';
+            let customStyle = document.getElementById(customId);
+            const userCSS = cfg.customCSS || '';
+            if (userCSS.trim().length > 0) {
+                if (!customStyle) {
+                    customStyle = document.createElement('style');
+                    customStyle.id = customId;
+                    document.head.appendChild(customStyle);
+                }
+                if (customStyle.textContent !== userCSS) customStyle.textContent = userCSS;
+            } else if (customStyle) {
+                customStyle.remove();
             }
         }
 
@@ -198,7 +363,7 @@ func makeTubeStreamUserScript(tabRawValue: Int) -> String {
             } catch (_) {}
         }
 
-        // --- Auto Theater Mode for Focus Mode ---
+        // --- Auto Theater Mode for Focus Mode / Hide Sidebar ---
         let lastTheaterToggleAt = 0;
         function syncTheaterMode(wantTheater) {
             if (!location.pathname.startsWith('/watch')) return;
@@ -222,6 +387,7 @@ func makeTubeStreamUserScript(tabRawValue: Int) -> String {
             const qualityChanged = cfg.quality !== undefined && cfg.quality !== window.__tubeStreamConfig.quality;
             Object.assign(window.__tubeStreamConfig, cfg);
             applyCustomUI();
+            applyAudioSettings();
             const wantTheater = window.__tubeStreamConfig.focusMode || window.__tubeStreamConfig.hideSidebar;
             if (wantTheater) {
                 syncTheaterMode(true);
@@ -238,7 +404,6 @@ func makeTubeStreamUserScript(tabRawValue: Int) -> String {
             }
         };
 
-        // --- Pause helper for Smart Auto-Pause ---
         window.__tubeStreamForcePause = function() {
             const videos = document.querySelectorAll('video');
             videos.forEach(v => { if (!v.paused) v.pause(); });
@@ -252,16 +417,12 @@ func makeTubeStreamUserScript(tabRawValue: Int) -> String {
             let title = '';
             let artist = '';
             let artwork = '';
-
             if (navigator.mediaSession && navigator.mediaSession.metadata) {
                 const m = navigator.mediaSession.metadata;
                 if (m.title) title = m.title;
                 if (m.artist) artist = m.artist;
-                if (m.artwork && m.artwork.length > 0) {
-                    artwork = m.artwork[m.artwork.length - 1].src || '';
-                }
+                if (m.artwork && m.artwork.length > 0) artwork = m.artwork[m.artwork.length - 1].src || '';
             }
-
             if (!title) {
                 const ytMusicTitle = document.querySelector('.title.ytmusic-player-bar');
                 const ytVideoTitle = document.querySelector('h1.ytd-watch-metadata yt-formatted-string');
@@ -275,11 +436,7 @@ func makeTubeStreamUserScript(tabRawValue: Int) -> String {
                 artist = (ytMusicArtist && ytMusicArtist.textContent) ||
                          (ytChannel && ytChannel.textContent) || '';
             }
-            return {
-                title: (title || '').trim(),
-                artist: (artist || '').trim(),
-                artwork: artwork
-            };
+            return { title: (title || '').trim(), artist: (artist || '').trim(), artwork: artwork };
         }
 
         function reportMediaState(force) {
@@ -315,16 +472,23 @@ func makeTubeStreamUserScript(tabRawValue: Int) -> String {
         function tick() {
             applyCustomUI();
             applyQualityIfNeeded();
+            applyAudioSettings();
             if (window.__tubeStreamConfig.focusMode || window.__tubeStreamConfig.hideSidebar) {
                 syncTheaterMode(true);
             }
 
             const v = document.querySelector('video.html5-main-video') || document.querySelector('video');
-            if (v && window.__tubeStreamConfig.playbackRate && Math.abs(v.playbackRate - window.__tubeStreamConfig.playbackRate) > 0.01) {
-                const player = document.querySelector('.html5-video-player');
-                const isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
-                if (!isAd && window.__tubeStreamConfig.playbackRate !== 1.0) {
-                    v.playbackRate = window.__tubeStreamConfig.playbackRate;
+            if (v) {
+                // Enforce A-B Loop
+                if (window.__tsLoopA !== null && window.__tsLoopB !== null && v.currentTime >= window.__tsLoopB) {
+                    v.currentTime = window.__tsLoopA;
+                }
+                if (window.__tubeStreamConfig.playbackRate && Math.abs(v.playbackRate - window.__tubeStreamConfig.playbackRate) > 0.01) {
+                    const player = document.querySelector('.html5-video-player');
+                    const isAd = player && (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting'));
+                    if (!isAd && window.__tubeStreamConfig.playbackRate !== 1.0) {
+                        v.playbackRate = window.__tubeStreamConfig.playbackRate;
+                    }
                 }
             }
 
@@ -366,7 +530,7 @@ func makeTubeStreamUserScript(tabRawValue: Int) -> String {
             reportMediaState(false);
         }
 
-        setInterval(tick, 450);
+        setInterval(tick, 350);
     })();
     """
 }

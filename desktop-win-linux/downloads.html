@@ -49,6 +49,10 @@
       <button class="active" onclick="startSelected()">Download</button>
       <button onclick="hidePicker()">Cancel</button>
     </div>
+    <div class="row-inline" style="font-size:12px;color:#d1d5db;gap:14px">
+      <label><input type="checkbox" id="opt-playlist" /> Download entire playlist</label>
+      <label><input type="checkbox" id="opt-metadata" checked /> Embed cover art &amp; ID3 metadata</label>
+    </div>
   </div>
 
   <div class="top">
@@ -89,7 +93,9 @@
     function startSelected() {
       if (!pendingTarget) return;
       const optId = document.getElementById('quality-select').value;
-      window.tubeStream.send('dl-start', { url: pendingTarget.url, title: pendingTarget.title, optionId: optId });
+      const playlist = document.getElementById('opt-playlist').checked;
+      const embedMetadata = document.getElementById('opt-metadata').checked;
+      window.tubeStream.send('dl-start', { url: pendingTarget.url, title: pendingTarget.title, optionId: optId, playlist, embedMetadata });
       hidePicker();
     }
 
@@ -143,6 +149,7 @@
     window.tubeStream.on('dl-prompt', (target) => {
       pendingTarget = target;
       document.getElementById('picker-title').textContent = `Download: ${target.title || target.url}`;
+      document.getElementById('opt-playlist').checked = (target.url || '').includes('list=');
       document.getElementById('picker').classList.add('show');
     });
 

@@ -551,7 +551,9 @@ final class MediaDownloader {
         alert.informativeText = cleanTitle.isEmpty ? url.absoluteString : cleanTitle
         alert.alertStyle = .informational
 
-        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 300, height: 28), pullsDown: false)
+        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 86))
+
+        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 56, width: 320, height: 28), pullsDown: false)
         for opt in DownloadOption.allCases {
             popup.addItem(withTitle: opt.label)
         }
@@ -561,7 +563,19 @@ final class MediaDownloader {
         } else {
             popup.selectItem(at: 3) // Default: 1080p MP4
         }
-        alert.accessoryView = popup
+        accessory.addSubview(popup)
+
+        let playlistCheckbox = NSButton(checkboxWithTitle: "Download entire playlist (if URL has playlist)", target: nil, action: nil)
+        playlistCheckbox.frame = NSRect(x: 0, y: 28, width: 320, height: 22)
+        playlistCheckbox.state = url.absoluteString.contains("list=") ? .on : .off
+        accessory.addSubview(playlistCheckbox)
+
+        let metadataCheckbox = NSButton(checkboxWithTitle: "Embed cover art & ID3 metadata", target: nil, action: nil)
+        metadataCheckbox.frame = NSRect(x: 0, y: 4, width: 320, height: 22)
+        metadataCheckbox.state = .on
+        accessory.addSubview(metadataCheckbox)
+
+        alert.accessoryView = accessory
 
         alert.addButton(withTitle: "Download")
         alert.addButton(withTitle: "Show Downloads")
@@ -577,6 +591,9 @@ final class MediaDownloader {
         let chosen = DownloadOption.allCases[max(0, popup.indexOfSelectedItem)]
         UserDefaults.standard.set(chosen.rawValue, forKey: lastOptionKey)
 
+        let downloadPlaylist = (playlistCheckbox.state == .on)
+        let embedMetadata = (metadataCheckbox.state == .on)
+
         let displayTitle = cleanTitle.isEmpty ? url.absoluteString : cleanTitle
         let ffmpegDir = findBinary("ffmpeg").map { URL(fileURLWithPath: $0).deletingLastPathComponent().path }
 
@@ -586,6 +603,8 @@ final class MediaDownloader {
             url: url,
             title: displayTitle,
             option: chosen,
+            downloadPlaylist: downloadPlaylist,
+            embedMetadata: embedMetadata,
             onToast: onToast
         )
     }
@@ -596,13 +615,16 @@ final class MediaDownloader {
         url: URL,
         title: String,
         option: DownloadOption,
+        downloadPlaylist: Bool,
+        embedMetadata: Bool,
         onToast: @escaping (String) -> Void
     ) {
         let outDir = downloadsDirectory
+        let badgeLabel = downloadPlaylist ? "\(option.badge) • Playlist" : option.badge
         let item = DownloadItem(
             title: title,
             urlString: url.absoluteString,
-            optionLabel: option.badge,
+            optionLabel: badgeLabel,
             status: .downloading,
             progress: 0,
             detailText: "Preparing..."
@@ -610,14 +632,21 @@ final class MediaDownloader {
         items.insert(item, at: 0)
         notifyChanged()
         showDownloadsWindow()
-        onToast("Download started: \(option.badge)")
+        onToast("Download started: \(badgeLabel)")
+
+        let outputTemplate = downloadPlaylist
+            ? "\(outDir.path)/%(playlist_title|Playlist)s/%(playlist_index)02d - %(title).100s.%(ext)s"
+            : "\(outDir.path)/%(title).120s.%(ext)s"
 
         var args: [String] = [
-            "--no-playlist",
+            downloadPlaylist ? "--yes-playlist" : "--no-playlist",
             "--newline",
             "--progress",
-            "-o", "\(outDir.path)/%(title).120s.%(ext)s"
+            "-o", outputTemplate
         ]
+        if embedMetadata {
+            args += ["--add-metadata", "--embed-thumbnail"]
+        }
         if let ffDir = ffmpegDir {
             args += ["--ffmpeg-location", ffDir]
         }

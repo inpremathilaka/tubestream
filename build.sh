@@ -8,7 +8,7 @@ CONTENTS="${APP_DIR}/Contents"
 MACOS_DIR="${CONTENTS}/MacOS"
 RES_DIR="${CONTENTS}/Resources"
 
-APP_VERSION="${APP_VERSION:-3.0.0}"
+APP_VERSION="${APP_VERSION:-3.1.0}"
 GITHUB_REPO="${GITHUB_REPO:-}"
 if [ -z "${GITHUB_REPO}" ] && [ -f ".github_repo" ]; then
     GITHUB_REPO="$(cat .github_repo | tr -d '[:space:]')"
@@ -69,10 +69,12 @@ swiftc -O \
     -framework WebKit \
     -framework MediaPlayer \
     -framework Carbon \
+    -framework ServiceManagement \
     src/Settings.swift \
     src/Scripts.swift \
     src/MediaBridge.swift \
     src/GlobalHotKeys.swift \
+    src/Bookmarks.swift \
     src/Downloader.swift \
     src/Updater.swift \
     src/main.swift \

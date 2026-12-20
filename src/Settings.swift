@@ -53,9 +53,27 @@ enum UITheme: String, CaseIterable {
     }
 }
 
+enum EQPreset: String, CaseIterable {
+    case flat = "flat"
+    case bassBoost = "bass"
+    case vocalClarity = "vocal"
+    case acoustic = "acoustic"
+    case lateNight = "night"
+
+    var label: String {
+        switch self {
+        case .flat: return "Flat (Default)"
+        case .bassBoost: return "Bass Boost"
+        case .vocalClarity: return "Vocal Clarity"
+        case .acoustic: return "Acoustic"
+        case .lateNight: return "Late Night"
+        }
+    }
+}
+
 let kSafariUserAgent =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15"
-let kGitHubRepo = "YOUR_GITHUB_USERNAME/tubestream"
+let kGitHubRepo = "inpremathilaka/tubestream"
 
 @MainActor
 final class AppSettings {
@@ -74,6 +92,11 @@ final class AppSettings {
         static let hideComments = "TubeStreamHideComments"
         static let hideSidebar = "TubeStreamHideSidebar"
         static let cleanUI = "TubeStreamCleanUI"
+        static let eqPreset = "TubeStreamEQPreset"
+        static let volumeBoost = "TubeStreamVolumeBoost"
+        static let audioOnly = "TubeStreamAudioOnlyMode"
+        static let dynamicTint = "TubeStreamDynamicTint"
+        static let customCSS = "TubeStreamCustomCSS"
     }
 
     var lastTab: ServiceTab {
@@ -87,7 +110,7 @@ final class AppSettings {
     }
 
     var hideShortsEnabled: Bool {
-        get { defaults.object(forKey: Keys.hideShorts) == nil ? false : defaults.bool(forKey: Keys.hideShorts) }
+        get { defaults.bool(forKey: Keys.hideShorts) }
         set { defaults.set(newValue, forKey: Keys.hideShorts) }
     }
 
@@ -140,5 +163,37 @@ final class AppSettings {
     var cleanUIEnabled: Bool {
         get { defaults.bool(forKey: Keys.cleanUI) }
         set { defaults.set(newValue, forKey: Keys.cleanUI) }
+    }
+
+    var eqPreset: EQPreset {
+        get {
+            guard let raw = defaults.string(forKey: Keys.eqPreset),
+                  let p = EQPreset(rawValue: raw) else { return .flat }
+            return p
+        }
+        set { defaults.set(newValue.rawValue, forKey: Keys.eqPreset) }
+    }
+
+    var volumeBoost: Double {
+        get {
+            let v = defaults.double(forKey: Keys.volumeBoost)
+            return v >= 1.0 && v <= 3.0 ? v : 1.0
+        }
+        set { defaults.set(newValue, forKey: Keys.volumeBoost) }
+    }
+
+    var audioOnlyEnabled: Bool {
+        get { defaults.bool(forKey: Keys.audioOnly) }
+        set { defaults.set(newValue, forKey: Keys.audioOnly) }
+    }
+
+    var dynamicTintEnabled: Bool {
+        get { defaults.bool(forKey: Keys.dynamicTint) }
+        set { defaults.set(newValue, forKey: Keys.dynamicTint) }
+    }
+
+    var customCSS: String {
+        get { defaults.string(forKey: Keys.customCSS) ?? "" }
+        set { defaults.set(newValue, forKey: Keys.customCSS) }
     }
 }

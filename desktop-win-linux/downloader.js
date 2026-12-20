@@ -54,13 +54,14 @@ class Downloader {
     } catch (_) {}
   }
 
-  start(url, title, optionId) {
+  start(url, title, optionId, { playlist = false, embedMetadata = true } = {}) {
     const opt = DOWNLOAD_OPTIONS.find(o => o.id === optionId) || DOWNLOAD_OPTIONS[3];
     const id = `dl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const badge = playlist ? `${opt.badge} • Playlist` : opt.badge;
     const item = {
       id,
       title: title || url,
-      badge: opt.badge,
+      badge,
       status: 'downloading',
       progress: 0,
       detail: 'Preparing...',
@@ -71,11 +72,15 @@ class Downloader {
     this.emit();
 
     const bin = process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp';
+    const outTpl = playlist
+      ? path.join(this.downloadsDir, '%(playlist_title|Playlist)s', '%(playlist_index)02d - %(title).100s.%(ext)s')
+      : path.join(this.downloadsDir, '%(title).120s.%(ext)s');
     const args = [
-      '--no-playlist',
+      playlist ? '--yes-playlist' : '--no-playlist',
       '--newline',
       '--progress',
-      '-o', path.join(this.downloadsDir, '%(title).120s.%(ext)s'),
+      '-o', outTpl,
+      ...(embedMetadata ? ['--add-metadata', '--embed-thumbnail'] : []),
       ...opt.args,
       url
     ];

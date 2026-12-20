@@ -1,5 +1,6 @@
 import Cocoa
 import WebKit
+import ServiceManagement
 
 // MARK: - Weak WKScriptMessageHandler Wrapper
 
@@ -71,6 +72,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
     private var adSkipButton: NSButton!
 
     private var popupControllers: [PopupWindowController] = []
+    private var bookmarksController: BookmarksWindowController?
+    private var customCSSController: CustomCSSWindowController?
+    private var quickSearchController: QuickSearchPanelController?
     private var isAlwaysOnTop = false
     private var isCompactMode = false
     private var savedRegularFrame: NSRect?
@@ -211,6 +215,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         media.onPause = { [weak self] in self?.sendPlay(false) }
         media.onNext = { [weak self] in self?.nextTrack() }
         media.onPrevious = { [weak self] in self?.previousTrack() }
+        media.onArtworkColorExtracted = { [weak self] color in
+            guard let self = self, AppSettings.shared.dynamicTintEnabled else { return }
+            self.window?.backgroundColor = color
+        }
 
         let hk = GlobalHotKeys.shared
         hk.onTogglePlayPause = { [weak self] in self?.togglePlayPause() }
@@ -302,6 +310,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
             stack.orientation = .horizontal
             stack.spacing = 4
 
+            let searchBtn = makeToolbarButton(symbol: "magnifyingglass", tooltip: "Quick Search (⌘K)", action: #selector(openQuickSearch))
             downloadButton = makeToolbarButton(symbol: "arrow.down.circle", tooltip: "Download Video / Audio (⌘D)", action: #selector(downloadCurrentMedia))
             let dlListBtn = makeToolbarButton(symbol: "tray.and.arrow.down", tooltip: "Downloads Manager (⌥⌘L)", action: #selector(showDownloadsManager))
             let clipBtn = makeToolbarButton(symbol: "doc.on.clipboard", tooltip: "Open Link from Clipboard (⇧⌘V)", action: #selector(openLinkFromClipboard))
@@ -314,6 +323,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
             updateFocusButtonAppearance()
             updateAdSkipButtonAppearance()
 
+            stack.addArrangedSubview(searchBtn)
             stack.addArrangedSubview(downloadButton)
             stack.addArrangedSubview(dlListBtn)
             stack.addArrangedSubview(clipBtn)
@@ -350,6 +360,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
 
     private func syncConfig(to webView: WKWebView) {
         let s = AppSettings.shared
+        let cssData = try? JSONSerialization.data(withJSONObject: [s.customCSS], options: [])
+        let cssArrayStr = cssData.flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
         let js = """
         window.__tubeStreamApplyConfig && window.__tubeStreamApplyConfig({
             adSkip: \(s.adSkipEnabled ? "true" : "false"),
@@ -360,7 +372,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
             focusMode: \(s.focusModeEnabled ? "true" : "false"),
             hideComments: \(s.hideCommentsEnabled ? "true" : "false"),
             hideSidebar: \(s.hideSidebarEnabled ? "true" : "false"),
-            cleanUI: \(s.cleanUIEnabled ? "true" : "false")
+            cleanUI: \(s.cleanUIEnabled ? "true" : "false"),
+            eqPreset: '\(s.eqPreset.rawValue)',
+            volumeBoost: \(s.volumeBoost),
+            audioOnly: \(s.audioOnlyEnabled ? "true" : "false"),
+            customCSS: (\(cssArrayStr))[0]
         });
         """
         webView.evaluateJavaScript(js, completionHandler: nil)
@@ -409,6 +425,166 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         AppSettings.shared.cleanUIEnabled.toggle()
         syncConfigToAllWebViews()
         showToast("Clean Feed UI: \(AppSettings.shared.cleanUIEnabled ? "ON" : "OFF")")
+    }
+
+    @objc func toggleAudioOnlyMode() {
+        AppSettings.shared.audioOnlyEnabled.toggle()
+        syncConfigToAllWebViews()
+        showToast("Audio-Only Mode: \(AppSettings.shared.audioOnlyEnabled ? "ON" : "OFF")")
+    }
+
+    @objc func toggleDynamicTint() {
+        AppSettings.shared.dynamicTintEnabled.toggle()
+        if !AppSettings.shared.dynamicTintEnabled {
+            applyWindowThemeColor()
+        }
+        showToast("Dynamic Album Art Tint: \(AppSettings.shared.dynamicTintEnabled ? "ON" : "OFF")")
+    }
+
+    func setEQPreset(_ preset: EQPreset) {
+        AppSettings.shared.eqPreset = preset
+        syncConfigToAllWebViews()
+        showToast("Audio EQ: \(preset.label)")
+    }
+
+    func setVolumeBoost(_ boost: Double) {
+        AppSettings.shared.volumeBoost = boost
+        syncConfigToAllWebViews()
+        showToast("Volume Boost: \(Int(boost * 100))%")
+    }
+
+    @objc func setLoopPointA() {
+        activeWebView.evaluateJavaScript("window.__tsSetLoopA && window.__tsSetLoopA();", completionHandler: nil)
+    }
+
+    @objc func setLoopPointB() {
+        activeWebView.evaluateJavaScript("window.__tsSetLoopB && window.__tsSetLoopB();", completionHandler: nil)
+    }
+
+    @objc func clearABLoop() {
+        activeWebView.evaluateJavaScript("window.__tsClearLoop && window.__tsClearLoop();", completionHandler: nil)
+    }
+
+    @objc func captureVideoSnapshot() {
+        activeWebView.evaluateJavaScript("window.__tsCaptureSnapshot && window.__tsCaptureSnapshot();", completionHandler: nil)
+    }
+
+    @objc func openQuickSearch() {
+        if quickSearchController == nil {
+            let qc = QuickSearchPanelController()
+            qc.onSubmit = { [weak self] query, tab in
+                self?.handleQuickSearch(query: query, tab: tab)
+            }
+            quickSearchController = qc
+        }
+        quickSearchController?.open(defaultTab: currentTab, relativeTo: window)
+    }
+
+    private func handleQuickSearch(query: String, tab: ServiceTab) {
+        if let url = URL(string: query), let host = url.host?.lowercased(), (host.contains("youtube.com") || host == "youtu.be") {
+            let targetTab: ServiceTab = host.contains("music.youtube.com") ? .youtubeMusic : .youtube
+            switchToTab(targetTab)
+            activeWebView.load(URLRequest(url: url))
+            showAndFocusWindow()
+            return
+        }
+        switchToTab(tab)
+        var comps = URLComponents(url: tab.homeURL, resolvingAgainstBaseURL: false)
+        if tab == .youtube {
+            comps?.path = "/results"
+            comps?.queryItems = [URLQueryItem(name: "search_query", value: query)]
+        } else {
+            comps?.path = "/search"
+            comps?.queryItems = [URLQueryItem(name: "q", value: query)]
+        }
+        if let targetURL = comps?.url {
+            activeWebView.load(URLRequest(url: targetURL))
+            showAndFocusWindow()
+        }
+    }
+
+    @objc func addCurrentBookmark() {
+        guard let url = activeWebView.url,
+              let host = url.host?.lowercased(),
+              (host.contains("youtube.com") || host == "youtu.be") else {
+            showToast("Open a YouTube video first to bookmark")
+            return
+        }
+        let pageTitle = (activeWebView.title ?? url.absoluteString)
+            .replacingOccurrences(of: " - YouTube Music", with: "")
+            .replacingOccurrences(of: " - YouTube", with: "")
+        activeWebView.evaluateJavaScript("(function(){ const v=document.querySelector('video'); return v ? Math.floor(v.currentTime || 0) : 0; })();") { [weak self] res, _ in
+            guard let self = self else { return }
+            let secs = (res as? Int) ?? Int((res as? Double) ?? 0)
+            let alert = NSAlert()
+            alert.messageText = "Add Timestamped Bookmark"
+            alert.informativeText = "\(pageTitle)  @  \(String(format: "%02d:%02d", secs / 60, secs % 60))"
+            let noteField = NSTextField(frame: NSRect(x: 0, y: 0, width: 300, height: 24))
+            noteField.placeholderString = "Optional note (e.g. Guitar solo, Key formula)..."
+            alert.accessoryView = noteField
+            alert.addButton(withTitle: "Save Bookmark")
+            alert.addButton(withTitle: "Cancel")
+            if alert.runModal() == .alertFirstButtonReturn {
+                BookmarkStore.shared.add(
+                    title: pageTitle,
+                    urlString: url.absoluteString,
+                    seconds: secs,
+                    note: noteField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
+                    tab: self.currentTab
+                )
+                self.showToast("Bookmark saved!")
+            }
+        }
+    }
+
+    @objc func showBookmarksWindow() {
+        if bookmarksController == nil {
+            let bc = BookmarksWindowController()
+            bc.onOpenBookmark = { [weak self] bm in
+                guard let self = self, let targetURL = bm.jumpURL else { return }
+                let tab = ServiceTab(rawValue: bm.tabRawValue) ?? .youtube
+                self.switchToTab(tab)
+                self.activeWebView.load(URLRequest(url: targetURL))
+                self.showAndFocusWindow()
+                self.showToast("Jumped to \(bm.formattedTime)")
+            }
+            bookmarksController = bc
+        }
+        bookmarksController?.reload()
+        bookmarksController?.showWindow(nil)
+        bookmarksController?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc func showCustomCSSEditor() {
+        if customCSSController == nil {
+            let cc = CustomCSSWindowController()
+            cc.onSaveCSS = { [weak self] css in
+                AppSettings.shared.customCSS = css
+                self?.syncConfigToAllWebViews()
+                self?.showToast(css.isEmpty ? "Custom CSS cleared" : "Custom CSS applied!")
+            }
+            customCSSController = cc
+        }
+        customCSSController?.refreshText()
+        customCSSController?.showWindow(nil)
+        customCSSController?.window?.makeKeyAndOrderFront(nil)
+    }
+
+    private func saveSnapshotDataURL(_ dataURL: String) {
+        guard let commaIdx = dataURL.firstIndex(of: ",") else { return }
+        let base64Str = String(dataURL[dataURL.index(after: commaIdx)...])
+        guard let data = Data(base64Encoded: base64Str) else { return }
+        let dir = MediaDownloader.shared.downloadsDirectory.appendingPathComponent("Snapshots", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd_HHmmss"
+        let fileURL = dir.appendingPathComponent("TubeStream_\(formatter.string(from: Date())).png")
+        do {
+            try data.write(to: fileURL)
+            showToast("Snapshot saved: Downloads/TubeStream/Snapshots/")
+        } catch {
+            showToast("Failed to save snapshot")
+        }
     }
 
     private func updateFocusButtonAppearance() {
@@ -695,8 +871,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.name == "tubeStream",
               let body = message.body as? [String: Any],
-              let type = body["type"] as? String,
-              type == "mediaState",
+              let type = body["type"] as? String else { return }
+
+        if type == "snapshot", let dataURL = body["dataURL"] as? String {
+            saveSnapshotDataURL(dataURL)
+            return
+        }
+
+        guard type == "mediaState",
               let tabRaw = body["tab"] as? Int,
               let tab = ServiceTab(rawValue: tabRaw) else { return }
 
@@ -962,14 +1144,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     var mainWindowController: MainWindowController?
     var statusBarController: StatusBarController?
 
+    private var launchAtLoginMenuItem: NSMenuItem?
     private var hideShortsMenuItem: NSMenuItem?
     private var focusModeMenuItem: NSMenuItem?
     private var hideCommentsMenuItem: NSMenuItem?
     private var hideSidebarMenuItem: NSMenuItem?
     private var cleanUIMenuItem: NSMenuItem?
+    private var audioOnlyMenuItem: NSMenuItem?
+    private var dynamicTintMenuItem: NSMenuItem?
     private var autoPauseMenuItem: NSMenuItem?
     private var adSkipMenuItem: NSMenuItem?
     private var themeItems: [UITheme: NSMenuItem] = [:]
+    private var eqItems: [EQPreset: NSMenuItem] = [:]
+    private var boostItems: [Double: NSMenuItem] = [:]
     private var qualityItems: [VideoQuality: NSMenuItem] = [:]
     private var speedItems: [Double: NSMenuItem] = [:]
 
@@ -1002,21 +1189,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         let s = AppSettings.shared
+        launchAtLoginMenuItem?.state = (SMAppService.mainApp.status == .enabled) ? .on : .off
         hideShortsMenuItem?.state = s.hideShortsEnabled ? .on : .off
         focusModeMenuItem?.state = s.focusModeEnabled ? .on : .off
         hideCommentsMenuItem?.state = s.hideCommentsEnabled ? .on : .off
         hideSidebarMenuItem?.state = s.hideSidebarEnabled ? .on : .off
         cleanUIMenuItem?.state = s.cleanUIEnabled ? .on : .off
+        audioOnlyMenuItem?.state = s.audioOnlyEnabled ? .on : .off
+        dynamicTintMenuItem?.state = s.dynamicTintEnabled ? .on : .off
         autoPauseMenuItem?.state = s.autoPauseOtherEnabled ? .on : .off
         adSkipMenuItem?.state = s.adSkipEnabled ? .on : .off
         for (t, item) in themeItems {
             item.state = (s.uiTheme == t) ? .on : .off
+        }
+        for (eq, item) in eqItems {
+            item.state = (s.eqPreset == eq) ? .on : .off
+        }
+        for (b, item) in boostItems {
+            item.state = abs(s.volumeBoost - b) < 0.01 ? .on : .off
         }
         for (q, item) in qualityItems {
             item.state = (s.preferredQuality == q) ? .on : .off
         }
         for (rate, item) in speedItems {
             item.state = abs(s.playbackRate - rate) < 0.01 ? .on : .off
+        }
+    }
+
+    @objc private func toggleLaunchAtLogin() {
+        let service = SMAppService.mainApp
+        do {
+            if service.status == .enabled {
+                try service.unregister()
+                mainWindowController?.showToast("Launch at Login: OFF")
+            } else {
+                try service.register()
+                mainWindowController?.showToast("Launch at Login: ON")
+            }
+        } catch {
+            mainWindowController?.showToast("Move TubeStream to /Applications to enable Launch at Login")
+        }
+    }
+
+    @objc private func selectEQPreset(_ sender: NSMenuItem) {
+        if let raw = sender.representedObject as? String, let eq = EQPreset(rawValue: raw) {
+            mainWindowController?.setEQPreset(eq)
+        }
+    }
+
+    @objc private func selectVolumeBoost(_ sender: NSMenuItem) {
+        if let boost = sender.representedObject as? Double {
+            mainWindowController?.setVolumeBoost(boost)
         }
     }
 
@@ -1052,9 +1275,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // 1. App Menu
         let appMenuItem = NSMenuItem()
         let appMenu = NSMenu()
+        appMenu.delegate = self
         appMenu.addItem(withTitle: "About TubeStream", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         let updItem = appMenu.addItem(withTitle: "Check for Updates...", action: #selector(checkForUpdatesManually), keyEquivalent: "")
         updItem.target = self
+        launchAtLoginMenuItem = appMenu.addItem(withTitle: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+        launchAtLoginMenuItem?.target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide TubeStream", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = appMenu.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
@@ -1085,6 +1311,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let viewMenuItem = NSMenuItem()
         let viewMenu = NSMenu(title: "View")
         viewMenu.delegate = self
+        viewMenu.addItem(withTitle: "Quick Search...", action: #selector(MainWindowController.openQuickSearch), keyEquivalent: "k")
+        viewMenu.addItem(.separator())
         viewMenu.addItem(withTitle: "YouTube", action: #selector(MainWindowController.selectYouTubeTab), keyEquivalent: "1")
         viewMenu.addItem(withTitle: "YouTube Music", action: #selector(MainWindowController.selectMusicTab), keyEquivalent: "2")
         viewMenu.addItem(.separator())
@@ -1114,10 +1342,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         uiMenu.delegate = self
         focusModeMenuItem = uiMenu.addItem(withTitle: "Focus / Zen Mode (Center Player)", action: #selector(MainWindowController.toggleFocusMode), keyEquivalent: "F")
         focusModeMenuItem?.keyEquivalentModifierMask = [.command, .shift]
+        audioOnlyMenuItem = uiMenu.addItem(withTitle: "Audio-Only Mode (Battery Saver)", action: #selector(MainWindowController.toggleAudioOnlyMode), keyEquivalent: "")
+        dynamicTintMenuItem = uiMenu.addItem(withTitle: "Dynamic Album Art Tint", action: #selector(MainWindowController.toggleDynamicTint), keyEquivalent: "")
+        uiMenu.addItem(.separator())
         hideShortsMenuItem = uiMenu.addItem(withTitle: "Hide YouTube Shorts", action: #selector(MainWindowController.toggleHideShorts), keyEquivalent: "")
         hideCommentsMenuItem = uiMenu.addItem(withTitle: "Hide Comments", action: #selector(MainWindowController.toggleHideComments), keyEquivalent: "")
         hideSidebarMenuItem = uiMenu.addItem(withTitle: "Hide Recommended Sidebar", action: #selector(MainWindowController.toggleHideSidebar), keyEquivalent: "")
         cleanUIMenuItem = uiMenu.addItem(withTitle: "Clean Feed (Hide Promos & Banners)", action: #selector(MainWindowController.toggleCleanUI), keyEquivalent: "")
+        uiMenu.addItem(.separator())
+        uiMenu.addItem(withTitle: "Edit Custom CSS...", action: #selector(MainWindowController.showCustomCSSEditor), keyEquivalent: "")
         let uiItem = NSMenuItem(title: "Customize YouTube UI", action: nil, keyEquivalent: "")
         uiItem.submenu = uiMenu
         viewMenu.addItem(uiItem)
@@ -1151,6 +1384,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         playMenu.addItem(withTitle: "Download Current Video / Audio...", action: #selector(MainWindowController.downloadCurrentMedia), keyEquivalent: "d")
         let dlMgrItem = playMenu.addItem(withTitle: "Downloads Manager", action: #selector(MainWindowController.showDownloadsManager), keyEquivalent: "l")
         dlMgrItem.keyEquivalentModifierMask = [.command, .option]
+        let snapItem = playMenu.addItem(withTitle: "Save Clean Video Snapshot (PNG)", action: #selector(MainWindowController.captureVideoSnapshot), keyEquivalent: "S")
+        snapItem.keyEquivalentModifierMask = [.command, .shift]
+        playMenu.addItem(.separator())
+
+        // Bookmarks
+        playMenu.addItem(withTitle: "Add Timestamped Bookmark...", action: #selector(MainWindowController.addCurrentBookmark), keyEquivalent: "b")
+        let showBmItem = playMenu.addItem(withTitle: "Bookmarks Manager", action: #selector(MainWindowController.showBookmarksWindow), keyEquivalent: "B")
+        showBmItem.keyEquivalentModifierMask = [.command, .shift]
+        playMenu.addItem(.separator())
+
+        // Audio Equalizer & Volume Booster
+        let eqMenu = NSMenu(title: "Audio Equalizer")
+        eqMenu.delegate = self
+        for eq in EQPreset.allCases {
+            let item = NSMenuItem(title: eq.label, action: #selector(selectEQPreset(_:)), keyEquivalent: "")
+            item.representedObject = eq.rawValue
+            item.target = self
+            eqMenu.addItem(item)
+            eqItems[eq] = item
+        }
+        let eqItem = NSMenuItem(title: "Audio Equalizer", action: nil, keyEquivalent: "")
+        eqItem.submenu = eqMenu
+        playMenu.addItem(eqItem)
+
+        let boostMenu = NSMenu(title: "Volume Booster")
+        boostMenu.delegate = self
+        for b in [1.0, 1.5, 2.0, 2.5, 3.0] {
+            let item = NSMenuItem(title: "\(Int(b * 100))%\(b == 1.0 ? " (Normal)" : "")", action: #selector(selectVolumeBoost(_:)), keyEquivalent: "")
+            item.representedObject = b
+            item.target = self
+            boostMenu.addItem(item)
+            boostItems[b] = item
+        }
+        let boostItem = NSMenuItem(title: "Volume Booster", action: nil, keyEquivalent: "")
+        boostItem.submenu = boostMenu
+        playMenu.addItem(boostItem)
+
+        // A-B Section Looper
+        let loopMenu = NSMenu(title: "A–B Section Loop")
+        let loopA = loopMenu.addItem(withTitle: "Set Loop Start (A)", action: #selector(MainWindowController.setLoopPointA), keyEquivalent: "1")
+        loopA.keyEquivalentModifierMask = [.command, .option]
+        let loopB = loopMenu.addItem(withTitle: "Set Loop End (B)", action: #selector(MainWindowController.setLoopPointB), keyEquivalent: "2")
+        loopB.keyEquivalentModifierMask = [.command, .option]
+        let loopClear = loopMenu.addItem(withTitle: "Clear A–B Loop", action: #selector(MainWindowController.clearABLoop), keyEquivalent: "0")
+        loopClear.keyEquivalentModifierMask = [.command, .option]
+        let loopItem = NSMenuItem(title: "A–B Section Loop", action: nil, keyEquivalent: "")
+        loopItem.submenu = loopMenu
+        playMenu.addItem(loopItem)
         playMenu.addItem(.separator())
 
         // Speed submenu
