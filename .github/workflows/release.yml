@@ -67,4 +67,4 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           npm install
-          npx electron-builder --linux --x64 --publish always
+          npx electron-builder --linux --x64 --publish always -c.extraMetadata.homepage="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"

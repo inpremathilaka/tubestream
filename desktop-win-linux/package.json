@@ -1,8 +1,12 @@
 {
   "name": "tubestream-desktop",
   "productName": "TubeStream",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "TubeStream \u2014 YouTube & YouTube Music Desktop App (Windows & Linux Edition)",
+  "author": {
+    "name": "Nishantha Premathilaka",
+    "email": "inpremathilaka@users.noreply.github.com"
+  },
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -49,6 +53,7 @@
         "deb"
       ],
       "category": "AudioVideo",
+      "maintainer": "Nishantha Premathilaka <inpremathilaka@users.noreply.github.com>",
       "artifactName": "TubeStream-Linux-${version}.${ext}"
     }
   }
