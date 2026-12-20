@@ -58,11 +58,6 @@ cat > "${CONTENTS}/Info.plist" << EOF
     <true/>
     <key>TubeStreamUpdateFeedURL</key>
     <string>${UPDATE_FEED_URL}</string>
-    <key>NSAppTransportSecurity</key>
-    <dict>
-        <key>NSAllowsArbitraryLoads</key>
-        <true/>
-    </dict>
 </dict>
 </plist>
 EOF
