@@ -1,0 +1,376 @@
+const { app, BrowserWindow, BrowserView, Menu, Tray, globalShortcut, ipcMain, clipboard, shell, dialog, nativeImage } = require('electron');
+const { autoUpdater } = require('electron-updater');
+const path = require('path');
+const buildInjectedScript = require('./injected');
+const { Downloader } = require('./downloader');
+
+const TOOLBAR_HEIGHT = 44;
+const HOME_URLS = ['https://www.youtube.com', 'https://music.youtube.com'];
+
+let mainWin = null;
+let downloadsWin = null;
+let tray = null;
+let views = [null, null];
+let currentTab = 0;
+let isQuitting = false;
+let sleepTimer = null;
+let isCompact = false;
+let savedBounds = null;
+
+const cfg = {
+  adSkip: true,
+  hideShorts: false,
+  quality: 'auto',
+  playbackRate: 1.0,
+  uiTheme: 'default',
+  focusMode: false,
+  hideComments: false,
+  hideSidebar: false,
+  cleanUI: false,
+  alwaysOnTop: false
+};
+
+const downloader = new Downloader((state) => {
+  if (downloadsWin && !downloadsWin.isDestroyed()) {
+    downloadsWin.webContents.send('dl-state', state);
+  }
+  pushToolbarState();
+});
+
+function activeView() {
+  return views[currentTab] || views[0];
+}
+
+function pushToolbarState() {
+  if (!mainWin || mainWin.isDestroyed()) return;
+  const activeDownloads = downloader.items.filter(i => i.status === 'downloading' || i.status === 'processing').length;
+  mainWin.webContents.send('toolbar-state', {
+    tab: currentTab,
+    focusMode: cfg.focusMode,
+    alwaysOnTop: cfg.alwaysOnTop,
+    adSkip: cfg.adSkip,
+    activeDownloads
+  });
+}
+
+function syncConfigToViews() {
+  const js = `window.__tubeStreamApplyConfig && window.__tubeStreamApplyConfig(${JSON.stringify(cfg)});`;
+  views.forEach(v => { if (v) v.webContents.executeJavaScript(js).catch(() => {}); });
+  pushToolbarState();
+}
+
+function showToast(msg) {
+  const v = activeView();
+  if (v) v.webContents.executeJavaScript(`window.__tubeStreamToast && window.__tubeStreamToast(${JSON.stringify(msg)});`).catch(() => {});
+}
+
+function resizeActiveView() {
+  if (!mainWin || !activeView()) return;
+  const [w, h] = mainWin.getContentSize();
+  activeView().setBounds({ x: 0, y: TOOLBAR_HEIGHT, width: w, height: Math.max(100, h - TOOLBAR_HEIGHT) });
+}
+
+function createView(tabIdx) {
+  const view = new BrowserView({
+    webPreferences: { contextIsolation: true, sandbox: true }
+  });
+  view.webContents.setUserAgent(view.webContents.getUserAgent().replace(/Electron\/[\d.]+\s/, ''));
+  view.webContents.loadURL(HOME_URLS[tabIdx]);
+  view.webContents.on('did-finish-load', () => {
+    view.webContents.executeJavaScript(buildInjectedScript(tabIdx)).catch(() => {});
+    syncConfigToViews();
+  });
+  view.webContents.setWindowOpenHandler(({ url }) => {
+    try {
+      const host = new URL(url).hostname.toLowerCase();
+      if (host.includes('accounts.google.com') || host.includes('youtube.com') || host.includes('google.com')) {
+        return { action: 'allow' };
+      }
+    } catch (_) {}
+    shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  views[tabIdx] = view;
+  return view;
+}
+
+function switchTab(idx) {
+  currentTab = idx;
+  if (!views[idx]) createView(idx);
+  mainWin.setBrowserView(views[idx]);
+  resizeActiveView();
+  syncConfigToViews();
+  mainWin.setTitle(idx === 0 ? 'YouTube — TubeStream' : 'YouTube Music — TubeStream');
+}
+
+function openDownloadsWindow(promptTarget) {
+  if (!downloadsWin || downloadsWin.isDestroyed()) {
+    downloadsWin = new BrowserWindow({
+      width: 580,
+      height: 480,
+      backgroundColor: '#121216',
+      title: 'Downloads — TubeStream',
+      webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true }
+    });
+    downloadsWin.setMenuBarVisibility(false);
+    downloadsWin.loadFile(path.join(__dirname, 'downloads.html'));
+    downloadsWin.webContents.on('did-finish-load', () => {
+      downloadsWin.webContents.send('dl-state', downloader.getState());
+      if (promptTarget) downloadsWin.webContents.send('dl-prompt', promptTarget);
+    });
+  } else {
+    downloadsWin.show();
+    downloadsWin.focus();
+    if (promptTarget) downloadsWin.webContents.send('dl-prompt', promptTarget);
+  }
+}
+
+function promptDownloadCurrent() {
+  const v = activeView();
+  if (!v) return;
+  const url = v.webContents.getURL();
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (!host.includes('youtube.com') && host !== 'youtu.be') {
+      showToast('Download karanna video/song ekak open karanna');
+      return;
+    }
+  } catch (_) {
+    showToast('Download karanna video/song ekak open karanna');
+    return;
+  }
+  const title = (v.webContents.getTitle() || '').replace(/ - YouTube( Music)?$/, '');
+  openDownloadsWindow({ url, title });
+}
+
+function openFromClipboard() {
+  const raw = (clipboard.readText() || '').trim();
+  const tokens = raw.split(/\s+/);
+  let target = null;
+  for (const tok of tokens) {
+    try {
+      const parsed = new URL(tok);
+      const host = parsed.hostname.toLowerCase();
+      if (host.includes('youtube.com') || host === 'youtu.be') {
+        target = parsed.toString();
+        break;
+      }
+    } catch (_) {}
+  }
+  if (!target) { showToast('Valid YouTube link ekak clipboard eke na'); return; }
+  const isMusic = target.includes('music.youtube.com');
+  switchTab(isMusic ? 1 : 0);
+  activeView().webContents.loadURL(target);
+  mainWin.show();
+  showToast(`Opening ${isMusic ? 'YouTube Music' : 'YouTube'} link...`);
+}
+
+function setSleepTimer(mins) {
+  if (sleepTimer) { clearTimeout(sleepTimer); sleepTimer = null; }
+  if (!mins) { showToast('Sleep Timer cancelled'); return; }
+  showToast(`Sleep Timer set: ${mins} min`);
+  sleepTimer = setTimeout(() => {
+    views.forEach(v => {
+      if (v) v.webContents.executeJavaScript("document.querySelectorAll('video').forEach(x => x.pause());").catch(() => {});
+    });
+    showToast('Sleep Timer ended — Playback paused');
+  }, mins * 60 * 1000);
+}
+
+function buildAppMenu() {
+  const template = [
+    {
+      label: 'File',
+      submenu: [
+        { label: 'Download Current Video / Audio...', accelerator: 'CmdOrCtrl+D', click: promptDownloadCurrent },
+        { label: 'Downloads Manager', accelerator: 'CmdOrCtrl+Alt+L', click: () => openDownloadsWindow(null) },
+        { label: 'Open Link from Clipboard', accelerator: 'CmdOrCtrl+Shift+V', click: openFromClipboard },
+        { type: 'separator' },
+        { label: 'Check for Updates...', click: () => checkForUpdates(false) },
+        { type: 'separator' },
+        { label: 'Quit TubeStream', accelerator: 'CmdOrCtrl+Q', click: () => { isQuitting = true; app.quit(); } }
+      ]
+    },
+    {
+      label: 'View',
+      submenu: [
+        { label: 'YouTube', accelerator: 'CmdOrCtrl+1', click: () => switchTab(0) },
+        { label: 'YouTube Music', accelerator: 'CmdOrCtrl+2', click: () => switchTab(1) },
+        { type: 'separator' },
+        {
+          label: 'YouTube UI Theme',
+          submenu: ['default', 'oled', 'midnight', 'crimson'].map(t => ({
+            label: { default: 'Default Dark', oled: 'True OLED Black', midnight: 'Midnight Glass', crimson: 'Cinema Crimson' }[t],
+            type: 'radio',
+            checked: cfg.uiTheme === t,
+            click: () => { cfg.uiTheme = t; syncConfigToViews(); showToast(`Theme: ${t}`); }
+          }))
+        },
+        {
+          label: 'Customize YouTube UI',
+          submenu: [
+            { label: 'Focus / Zen Mode (Theater)', type: 'checkbox', checked: cfg.focusMode, accelerator: 'CmdOrCtrl+Shift+F', click: () => { cfg.focusMode = !cfg.focusMode; syncConfigToViews(); } },
+            { label: 'Hide Recommended Sidebar (Theater)', type: 'checkbox', checked: cfg.hideSidebar, click: () => { cfg.hideSidebar = !cfg.hideSidebar; syncConfigToViews(); } },
+            { label: 'Hide YouTube Shorts', type: 'checkbox', checked: cfg.hideShorts, click: () => { cfg.hideShorts = !cfg.hideShorts; syncConfigToViews(); } },
+            { label: 'Hide Comments', type: 'checkbox', checked: cfg.hideComments, click: () => { cfg.hideComments = !cfg.hideComments; syncConfigToViews(); } },
+            { label: 'Clean Feed (Hide Promos)', type: 'checkbox', checked: cfg.cleanUI, click: () => { cfg.cleanUI = !cfg.cleanUI; syncConfigToViews(); } }
+          ]
+        },
+        { type: 'separator' },
+        { label: 'Compact Mini-Player', accelerator: 'CmdOrCtrl+Shift+M', click: toggleCompact },
+        { label: 'Always on Top', accelerator: 'CmdOrCtrl+Shift+T', click: togglePin }
+      ]
+    },
+    {
+      label: 'Playback',
+      submenu: [
+        { label: 'Play / Pause', click: () => sendMediaCmd('playpause') },
+        { label: 'Next Track', click: () => sendMediaCmd('next') },
+        { label: 'Previous Track', click: () => sendMediaCmd('prev') },
+        { type: 'separator' },
+        {
+          label: 'Playback Speed',
+          submenu: [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0].map(r => ({
+            label: `${r}x`,
+            click: () => { cfg.playbackRate = r; syncConfigToViews(); showToast(`Speed: ${r}x`); }
+          }))
+        },
+        {
+          label: 'Sleep Timer',
+          submenu: [15, 30, 45, 60].map(m => ({ label: `${m} minutes`, click: () => setSleepTimer(m) }))
+            .concat([{ type: 'separator' }, { label: 'Cancel Sleep Timer', click: () => setSleepTimer(0) }])
+        },
+        { type: 'separator' },
+        { label: 'Auto-Skip Ads', type: 'checkbox', checked: cfg.adSkip, click: () => { cfg.adSkip = !cfg.adSkip; syncConfigToViews(); } }
+      ]
+    }
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+function sendMediaCmd(cmd) {
+  const v = activeView();
+  if (!v) return;
+  const scripts = {
+    playpause: "const b = document.querySelector('.ytp-play-button, #play-pause-button'); if (b) b.click(); else { const v = document.querySelector('video'); if (v) v.paused ? v.play() : v.pause(); }",
+    next: "const b = document.querySelector('.ytp-next-button, .next-button'); if (b) b.click();",
+    prev: "const b = document.querySelector('.ytp-prev-button, .previous-button'); if (b) b.click();"
+  };
+  v.webContents.executeJavaScript(`(function(){${scripts[cmd]}})()`).catch(() => {});
+}
+
+function toggleCompact() {
+  if (!isCompact) {
+    savedBounds = mainWin.getBounds();
+    mainWin.setSize(400, 520);
+    isCompact = true;
+    showToast('Compact Mini-Player ON');
+  } else {
+    if (savedBounds) mainWin.setBounds(savedBounds);
+    isCompact = false;
+    showToast('Full Window Restored');
+  }
+}
+
+function togglePin() {
+  cfg.alwaysOnTop = !cfg.alwaysOnTop;
+  mainWin.setAlwaysOnTop(cfg.alwaysOnTop);
+  pushToolbarState();
+  showToast(`Always on Top: ${cfg.alwaysOnTop ? 'ON' : 'OFF'}`);
+}
+
+function checkForUpdates(silent) {
+  if (!app.isPackaged) {
+    if (!silent) dialog.showMessageBox(mainWin, { message: 'Auto-updater runs in packaged builds (from GitHub Releases).' });
+    return;
+  }
+  autoUpdater.checkForUpdatesAndNotify().catch(() => {
+    if (!silent) showToast('Update check failed');
+  });
+}
+
+function setupAutoUpdater() {
+  autoUpdater.autoDownload = true;
+  autoUpdater.on('update-available', (info) => showToast(`Update v${info.version} downloading...`));
+  autoUpdater.on('update-downloaded', (info) => {
+    dialog.showMessageBox(mainWin, {
+      type: 'info',
+      title: 'Update Ready',
+      message: `TubeStream v${info.version} downloaded! Restart now to install?`,
+      buttons: ['Restart & Install', 'Later']
+    }).then(({ response }) => {
+      if (response === 0) { isQuitting = true; autoUpdater.quitAndInstall(); }
+    });
+  });
+}
+
+function createMainWindow() {
+  mainWin = new BrowserWindow({
+    width: 1280,
+    height: 820,
+    minWidth: 380,
+    minHeight: 360,
+    backgroundColor: '#0f0f0f',
+    title: 'TubeStream',
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true }
+  });
+
+  mainWin.loadFile(path.join(__dirname, 'toolbar.html'));
+  mainWin.on('resize', resizeActiveView);
+  mainWin.on('close', (e) => {
+    if (!isQuitting) { e.preventDefault(); mainWin.hide(); }
+  });
+
+  switchTab(0);
+  buildAppMenu();
+
+  tray = new Tray(nativeImage.createEmpty());
+  tray.setToolTip('TubeStream');
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label: 'Show / Hide TubeStream', click: () => mainWin.isVisible() ? mainWin.hide() : mainWin.show() },
+    { type: 'separator' },
+    { label: 'Play / Pause', click: () => sendMediaCmd('playpause') },
+    { label: 'Next Track', click: () => sendMediaCmd('next') },
+    { label: 'Previous Track', click: () => sendMediaCmd('prev') },
+    { type: 'separator' },
+    { label: 'Downloads Manager', click: () => openDownloadsWindow(null) },
+    { label: 'Check for Updates...', click: () => checkForUpdates(false) },
+    { type: 'separator' },
+    { label: 'Quit TubeStream', click: () => { isQuitting = true; app.quit(); } }
+  ]));
+}
+
+ipcMain.on('switch-tab', (_e, idx) => switchTab(idx));
+ipcMain.on('nav-back', () => activeView()?.webContents.goBack());
+ipcMain.on('nav-forward', () => activeView()?.webContents.goForward());
+ipcMain.on('nav-reload', () => activeView()?.webContents.reload());
+ipcMain.on('nav-home', () => activeView()?.webContents.loadURL(HOME_URLS[currentTab]));
+ipcMain.on('prompt-download', promptDownloadCurrent);
+ipcMain.on('open-downloads', () => openDownloadsWindow(null));
+ipcMain.on('open-clipboard', openFromClipboard);
+ipcMain.on('toggle-focus', () => { cfg.focusMode = !cfg.focusMode; syncConfigToViews(); });
+ipcMain.on('toggle-compact', toggleCompact);
+ipcMain.on('toggle-pin', togglePin);
+ipcMain.on('toggle-adskip', () => { cfg.adSkip = !cfg.adSkip; syncConfigToViews(); });
+
+ipcMain.handle('dl-get-state', () => downloader.getState());
+ipcMain.on('dl-start', (_e, { url, title, optionId }) => downloader.start(url, title, optionId));
+ipcMain.on('dl-cancel', (_e, id) => downloader.cancel(id));
+ipcMain.on('dl-clear', () => downloader.clearFinished());
+ipcMain.on('dl-refresh', () => downloader.scanDisk());
+ipcMain.on('dl-open-folder', () => shell.openPath(downloader.downloadsDir));
+ipcMain.on('dl-reveal', (_e, filePath) => filePath && shell.showItemInFolder(filePath));
+
+app.whenReady().then(() => {
+  createMainWindow();
+  setupAutoUpdater();
+
+  globalShortcut.register('Control+Alt+Space', () => sendMediaCmd('playpause'));
+  globalShortcut.register('Control+Alt+Right', () => sendMediaCmd('next'));
+  globalShortcut.register('Control+Alt+Left', () => sendMediaCmd('prev'));
+  globalShortcut.register('Control+Alt+T', () => mainWin.isVisible() ? mainWin.hide() : mainWin.show());
+
+  setTimeout(() => checkForUpdates(true), 4000);
+});
+
+app.on('will-quit', () => globalShortcut.unregisterAll());

@@ -1,0 +1,70 @@
+name: Build & Release TubeStream (macOS Swift + Windows/Linux Electron)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-macos-swift:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Extract version from tag
+        id: ver
+        run: |
+          TAG="${GITHUB_REF_NAME:-v3.0.0}"
+          echo "VERSION=${TAG#v}" >> $GITHUB_OUTPUT
+
+      - name: Build Native Swift TubeStream.app & Installer (.pkg)
+        env:
+          APP_VERSION: ${{ steps.ver.outputs.VERSION }}
+          GITHUB_REPO: ${{ github.repository }}
+        run: |
+          chmod +x build.sh
+          ./build.sh
+          zip -r -y "TubeStream-macOS-${APP_VERSION}.zip" TubeStream.app
+
+      - name: Upload macOS Release Assets
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            TubeStream-Installer.pkg
+            TubeStream-macOS-*.zip
+
+  build-windows-electron:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install & Build Windows Installer (.exe + auto-update yml)
+        working-directory: desktop-win-linux
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm install
+          npx electron-builder --win --x64 --publish always
+
+  build-linux-electron:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install & Build Linux Packages (.AppImage, .deb + auto-update yml)
+        working-directory: desktop-win-linux
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          npm install
+          npx electron-builder --linux --x64 --publish always

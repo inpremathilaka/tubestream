@@ -1,0 +1,6 @@
+.DS_Store
+TubeStream.app/
+TubeStream-Installer.pkg
+TubeStream-macOS-*.zip
+desktop-win-linux/node_modules/
+desktop-win-linux/dist/

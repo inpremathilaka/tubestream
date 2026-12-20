@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8" />
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  body {
+    height: 44px;
+    background: #101014;
+    color: #e5e7eb;
+    font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+    overflow: hidden;
+  }
+  .group { display: flex; align-items: center; gap: 5px; }
+  button {
+    background: rgba(255,255,255,0.07);
+    color: #e5e7eb;
+    border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 7px;
+    height: 28px;
+    padding: 0 9px;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  button:hover { background: rgba(255,255,255,0.15); }
+  button.active { background: #e11d48; border-color: #fb7185; color: #fff; font-weight: 600; }
+  button.on { background: rgba(34,197,94,0.22); border-color: #22c55e; color: #86efac; }
+  .tabs { background: rgba(255,255,255,0.06); padding: 2px; border-radius: 9px; display: flex; gap: 3px; }
+  .tabs button { border: none; background: transparent; padding: 0 14px; }
+  .tabs button.active { background: #e11d48; color: #fff; }
+</style>
+</head>
+<body>
+  <div class="group">
+    <button onclick="send('nav-back')" title="Back">◀</button>
+    <button onclick="send('nav-forward')" title="Forward">▶</button>
+    <button onclick="send('nav-reload')" title="Reload">↻</button>
+    <button onclick="send('nav-home')" title="Home">⌂</button>
+  </div>
+
+  <div class="tabs">
+    <button id="tab-yt" class="active" onclick="send('switch-tab', 0)">▶ YouTube</button>
+    <button id="tab-ytm" onclick="send('switch-tab', 1)">♫ Music</button>
+  </div>
+
+  <div class="group">
+    <button onclick="send('prompt-download')" title="Download Video/Audio (Ctrl+D)">⬇ Download</button>
+    <button id="btn-dl-list" onclick="send('open-downloads')" title="Downloads Manager (Ctrl+Alt+L)">📥 List</button>
+    <button onclick="send('open-clipboard')" title="Open Clipboard Link (Ctrl+Shift+V)">📋</button>
+    <button id="btn-focus" onclick="send('toggle-focus')" title="Focus / Theater Mode (Ctrl+Shift+F)">👁</button>
+    <button id="btn-compact" onclick="send('toggle-compact')" title="Compact Mini-Player (Ctrl+Shift+M)">⤢</button>
+    <button id="btn-pin" onclick="send('toggle-pin')" title="Always on Top (Ctrl+Shift+T)">📌</button>
+    <button id="btn-adskip" class="on" onclick="send('toggle-adskip')" title="Auto-Skip Ads">🛡</button>
+  </div>
+
+  <script>
+    function send(ch, data) { window.tubeStream.send(ch, data); }
+    window.tubeStream.on('toolbar-state', (s) => {
+      document.getElementById('tab-yt').classList.toggle('active', s.tab === 0);
+      document.getElementById('tab-ytm').classList.toggle('active', s.tab === 1);
+      document.getElementById('btn-focus').classList.toggle('on', !!s.focusMode);
+      document.getElementById('btn-pin').classList.toggle('on', !!s.alwaysOnTop);
+      document.getElementById('btn-adskip').classList.toggle('on', !!s.adSkip);
+      document.getElementById('btn-dl-list').textContent = s.activeDownloads > 0 ? `📥 (${s.activeDownloads})` : '📥 List';
+    });
+  </script>
+</body>
+</html>

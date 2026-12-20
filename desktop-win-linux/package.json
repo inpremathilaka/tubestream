@@ -1,0 +1,55 @@
+{
+  "name": "tubestream-desktop",
+  "productName": "TubeStream",
+  "version": "3.0.0",
+  "description": "TubeStream \u2014 YouTube & YouTube Music Desktop App (Windows & Linux Edition)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build:win": "electron-builder --win --x64",
+    "build:linux": "electron-builder --linux --x64"
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.nisha.tubestream",
+    "productName": "TubeStream",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "inpremathilaka",
+        "repo": "tubestream"
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "artifactName": "TubeStream-Windows-Setup-${version}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "AudioVideo",
+      "artifactName": "TubeStream-Linux-${version}.${ext}"
+    }
+  }
+}

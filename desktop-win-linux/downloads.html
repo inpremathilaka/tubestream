@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8" />
+<title>Downloads — TubeStream</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #121216;
+    color: #f3f4f6;
+    font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    padding: 12px;
+    gap: 10px;
+  }
+  .top, .footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .tabs { display: flex; gap: 4px; }
+  button, select {
+    background: #22222a; color: #f3f4f6; border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 7px; padding: 5px 11px; font-size: 12px; cursor: pointer;
+  }
+  button.active { background: #e11d48; border-color: #fb7185; }
+  .new-dl {
+    display: none; background: #1a1a22; border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 10px; padding: 10px; gap: 8px; flex-direction: column;
+  }
+  .new-dl.show { display: flex; }
+  .row-inline { display: flex; gap: 8px; align-items: center; }
+  .list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+  .card {
+    background: #1b1b22; border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 10px; padding: 10px 12px; display: flex; align-items: center; gap: 10px;
+  }
+  .info { flex: 1; min-width: 0; }
+  .title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { font-size: 11px; color: #9ca3af; margin-top: 3px; }
+  .bar-wrap { margin-top: 6px; height: 6px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; }
+  .bar { height: 100%; background: #3b82f6; transition: width 0.2s; }
+  .empty { text-align: center; color: #9ca3af; margin-top: 40px; font-size: 13px; }
+</style>
+</head>
+<body>
+  <div id="picker" class="new-dl">
+    <div id="picker-title" class="title">Select Download Quality</div>
+    <div class="row-inline">
+      <select id="quality-select" style="flex:1"></select>
+      <button class="active" onclick="startSelected()">Download</button>
+      <button onclick="hidePicker()">Cancel</button>
+    </div>
+  </div>
+
+  <div class="top">
+    <div class="tabs">
+      <button id="f-all" class="active" onclick="setFilter('all')">All</button>
+      <button id="f-ongoing" onclick="setFilter('ongoing')">Ongoing</button>
+      <button id="f-done" onclick="setFilter('done')">Completed</button>
+    </div>
+    <button onclick="window.tubeStream.send('dl-refresh')">Refresh</button>
+  </div>
+
+  <div id="list" class="list"></div>
+
+  <div class="footer">
+    <span id="summary" style="font-size:12px;color:#9ca3af">0 downloads</span>
+    <div class="row-inline">
+      <button onclick="window.tubeStream.send('dl-clear')">Clear Completed</button>
+      <button onclick="window.tubeStream.send('dl-open-folder')">Open Folder</button>
+    </div>
+  </div>
+
+  <script>
+    let state = { items: [], options: [] };
+    let filter = 'all';
+    let pendingTarget = null;
+
+    function setFilter(f) {
+      filter = f;
+      ['all','ongoing','done'].forEach(k => document.getElementById('f-'+k).classList.toggle('active', k === f));
+      render();
+    }
+
+    function hidePicker() {
+      pendingTarget = null;
+      document.getElementById('picker').classList.remove('show');
+    }
+
+    function startSelected() {
+      if (!pendingTarget) return;
+      const optId = document.getElementById('quality-select').value;
+      window.tubeStream.send('dl-start', { url: pendingTarget.url, title: pendingTarget.title, optionId: optId });
+      hidePicker();
+    }
+
+    function render() {
+      const list = document.getElementById('list');
+      const items = state.items.filter(i => {
+        const ongoing = i.status === 'downloading' || i.status === 'processing';
+        if (filter === 'ongoing') return ongoing;
+        if (filter === 'done') return !ongoing;
+        return true;
+      });
+      const activeCount = state.items.filter(i => i.status === 'downloading' || i.status === 'processing').length;
+      document.getElementById('summary').textContent = activeCount > 0
+        ? `${activeCount} ongoing • ${state.items.length} total`
+        : `${state.items.length} downloads`;
+
+      if (!items.length) {
+        list.innerHTML = '<div class="empty">Thama downloads monawath na. Video ekak open karala Ctrl+D gahanna.</div>';
+        return;
+      }
+
+      list.innerHTML = items.map(i => {
+        const ongoing = i.status === 'downloading' || i.status === 'processing';
+        const sub = `[${i.badge}] ${i.sizeText ? i.sizeText + ' • ' : ''}${i.detail}`;
+        const btn = ongoing
+          ? `<button onclick="window.tubeStream.send('dl-cancel','${i.id}')">✕</button>`
+          : `<button onclick="window.tubeStream.send('dl-reveal','${(i.filePath||'').replace(/\\/g,'\\\\').replace(/'/g,"\\'")}')">📁</button>`;
+        const bar = ongoing ? `<div class="bar-wrap"><div class="bar" style="width:${Math.max(4, i.progress)}%"></div></div>` : '';
+        return `<div class="card"><div class="info"><div class="title">${escapeHtml(i.title)}</div><div class="sub">${escapeHtml(sub)}</div>${bar}</div>${btn}</div>`;
+      }).join('');
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    window.tubeStream.on('dl-state', (s) => {
+      state = s;
+      const sel = document.getElementById('quality-select');
+      if (sel.options.length === 0 && s.options) {
+        s.options.forEach(o => {
+          const el = document.createElement('option');
+          el.value = o.id; el.textContent = o.label;
+          if (o.id === '1080p') el.selected = true;
+          sel.appendChild(el);
+        });
+      }
+      render();
+    });
+
+    window.tubeStream.on('dl-prompt', (target) => {
+      pendingTarget = target;
+      document.getElementById('picker-title').textContent = `Download: ${target.title || target.url}`;
+      document.getElementById('picker').classList.add('show');
+    });
+
+    window.tubeStream.invoke('dl-get-state').then(s => {
+      state = s;
+      const sel = document.getElementById('quality-select');
+      if (sel.options.length === 0 && s.options) {
+        s.options.forEach(o => {
+          const el = document.createElement('option');
+          el.value = o.id; el.textContent = o.label;
+          if (o.id === '1080p') el.selected = true;
+          sel.appendChild(el);
+        });
+      }
+      render();
+    });
+  </script>
+</body>
+</html>
