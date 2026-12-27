@@ -57,9 +57,6 @@ function buildAppMenu(ctx) {
     {
       label: 'View',
       submenu: [
-        { label: 'YouTube', accelerator: 'CmdOrCtrl+1', click: () => ctx.switchTab(0) },
-        { label: 'YouTube Music', accelerator: 'CmdOrCtrl+2', click: () => ctx.switchTab(1) },
-        { type: 'separator' },
         {
           label: 'YouTube UI Theme',
           submenu: Object.entries(THEME_LABELS).map(([id, label]) => ({

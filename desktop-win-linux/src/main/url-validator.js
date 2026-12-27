@@ -43,16 +43,14 @@ function isSafeExternalURL(raw) {
   return isHTTPOrHTTPS(urlObj);
 }
 
-function isYouTubeURL(raw) {
-  const urlObj = raw instanceof URL ? raw : parseSafeURL(raw);
-  if (!isHTTPOrHTTPS(urlObj)) return false;
-  return hostMatches(urlObj.hostname, YOUTUBE_DOMAINS);
+function isBlockedMusicHost(hostname) {
+  return normalizeHost(hostname) === 'music.youtube.com';
 }
 
-function isYouTubeMusicURL(raw) {
+function isYouTubeURL(raw) {
   const urlObj = raw instanceof URL ? raw : parseSafeURL(raw);
-  if (!isHTTPOrHTTPS(urlObj)) return false;
-  return normalizeHost(urlObj.hostname) === 'music.youtube.com';
+  if (!isHTTPOrHTTPS(urlObj) || isBlockedMusicHost(urlObj.hostname)) return false;
+  return hostMatches(urlObj.hostname, YOUTUBE_DOMAINS);
 }
 
 function isAllowedInAppURL(raw) {
@@ -60,7 +58,7 @@ function isAllowedInAppURL(raw) {
     return true;
   }
   const urlObj = raw instanceof URL ? raw : parseSafeURL(raw);
-  if (!isHTTPOrHTTPS(urlObj)) return false;
+  if (!isHTTPOrHTTPS(urlObj) || isBlockedMusicHost(urlObj.hostname)) return false;
   return hostMatches(urlObj.hostname, IN_APP_ALLOWED_DOMAINS);
 }
 
@@ -79,7 +77,6 @@ module.exports = {
   isHTTPOrHTTPS,
   isSafeExternalURL,
   isYouTubeURL,
-  isYouTubeMusicURL,
   isAllowedInAppURL,
   isPathInsideDir
 };

@@ -4,12 +4,11 @@ import TubeStreamCore
 @MainActor
 final class QuickSearchPanelController: NSWindowController, NSTextFieldDelegate {
     private let searchField = NSTextField()
-    private let targetControl = NSSegmentedControl(labels: ["YouTube", "YouTube Music"], trackingMode: .selectOne, target: nil, action: nil)
-    var onSubmit: ((String, ServiceTab) -> Void)?
+    var onSubmit: ((String) -> Void)?
 
     init() {
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 108),
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 64),
             styleMask: [.titled, .closable, .utilityWindow],
             backing: .buffered,
             defer: false
@@ -31,16 +30,12 @@ final class QuickSearchPanelController: NSWindowController, NSTextFieldDelegate 
     private func setupUI() {
         guard let content = window?.contentView else { return }
 
-        searchField.placeholderString = "Search YouTube / Music, or paste a link and press Return..."
+        searchField.placeholderString = "Search YouTube, or paste a link and press Return..."
         searchField.font = NSFont.systemFont(ofSize: 15)
         searchField.bezelStyle = .roundedBezel
         searchField.delegate = self
         searchField.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(searchField)
-
-        targetControl.selectedSegment = 0
-        targetControl.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(targetControl)
 
         let goBtn = NSButton(title: "Go", target: self, action: #selector(submitSearch))
         goBtn.bezelStyle = .rounded
@@ -49,21 +44,17 @@ final class QuickSearchPanelController: NSWindowController, NSTextFieldDelegate 
         content.addSubview(goBtn)
 
         NSLayoutConstraint.activate([
-            searchField.topAnchor.constraint(equalTo: content.topAnchor, constant: 14),
             searchField.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
-            searchField.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
+            searchField.centerYAnchor.constraint(equalTo: content.centerYAnchor),
             searchField.heightAnchor.constraint(equalToConstant: 32),
 
-            targetControl.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 10),
-            targetControl.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 14),
-
+            goBtn.leadingAnchor.constraint(equalTo: searchField.trailingAnchor, constant: 10),
             goBtn.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -14),
-            goBtn.centerYAnchor.constraint(equalTo: targetControl.centerYAnchor)
+            goBtn.centerYAnchor.constraint(equalTo: searchField.centerYAnchor)
         ])
     }
 
-    func open(defaultTab: ServiceTab, relativeTo parent: NSWindow?) {
-        targetControl.selectedSegment = defaultTab.rawValue
+    func open(relativeTo parent: NSWindow?) {
         searchField.stringValue = ""
         if let p = parent {
             let f = p.frame
@@ -77,9 +68,8 @@ final class QuickSearchPanelController: NSWindowController, NSTextFieldDelegate 
     @objc private func submitSearch() {
         let q = searchField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { close(); return }
-        let tab = ServiceTab(rawValue: targetControl.selectedSegment) ?? .youtube
         close()
-        onSubmit?(q, tab)
+        onSubmit?(q)
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {

@@ -18,13 +18,22 @@ public enum URLValidator {
         "gstatic.com"
     ]
 
-    public static func hostMatches(_ host: String, allowedDomains: [String]) -> Bool {
+    private static func normalizedHost(_ host: String) -> String {
         var h = host.lowercased()
         while h.hasSuffix(".") {
             h.removeLast()
         }
+        return h
+    }
+
+    public static func hostMatches(_ host: String, allowedDomains: [String]) -> Bool {
+        let h = normalizedHost(host)
         guard !h.isEmpty else { return false }
         return allowedDomains.contains { h == $0 || h.hasSuffix(".\($0)") }
+    }
+
+    private static func isBlockedMusicHost(_ host: String) -> Bool {
+        normalizedHost(host) == "music.youtube.com"
     }
 
     public static func isHTTPOrHTTPS(_ url: URL) -> Bool {
@@ -41,28 +50,20 @@ public enum URLValidator {
     }
 
     public static func isYouTubeURL(_ url: URL) -> Bool {
-        guard isHTTPOrHTTPS(url), let host = url.host else { return false }
+        guard isHTTPOrHTTPS(url), let host = url.host, !isBlockedMusicHost(host) else { return false }
         return hostMatches(host, allowedDomains: youtubeDomains)
     }
 
-    public static func isYouTubeMusicURL(_ url: URL) -> Bool {
-        guard isHTTPOrHTTPS(url), let host = url.host?.lowercased() else { return false }
-        var normalized = host
-        while normalized.hasSuffix(".") {
-            normalized.removeLast()
-        }
-        return normalized == "music.youtube.com"
-    }
-
     public static func isYouTubeOriginHost(_ host: String) -> Bool {
-        hostMatches(host, allowedDomains: youtubeDomains)
+        guard !isBlockedMusicHost(host) else { return false }
+        return hostMatches(host, allowedDomains: youtubeDomains)
     }
 
     public static func isAllowedInAppNavigationURL(_ url: URL) -> Bool {
         if url.absoluteString.lowercased() == "about:blank" {
             return true
         }
-        guard isHTTPOrHTTPS(url), let host = url.host else { return false }
+        guard isHTTPOrHTTPS(url), let host = url.host, !isBlockedMusicHost(host) else { return false }
         return hostMatches(host, allowedDomains: inAppAllowedDomains)
     }
 

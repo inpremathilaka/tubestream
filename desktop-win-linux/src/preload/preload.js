@@ -1,7 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 const ALLOWED_SEND_CHANNELS = new Set([
-  'switch-tab',
   'nav-back',
   'nav-forward',
   'nav-reload',
@@ -33,8 +32,7 @@ const ALLOWED_RECEIVE_CHANNELS = new Set([
   'dl-state',
   'dl-prompt',
   'bookmarks-data',
-  'custom-css-data',
-  'quick-search-init'
+  'custom-css-data'
 ]);
 
 contextBridge.exposeInMainWorld('tubeStream', {

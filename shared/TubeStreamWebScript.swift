@@ -13,7 +13,7 @@ public enum TubeStreamWebScript {
         return ""
     }
 
-    public static func makeUserScript(tabRawValue: Int) -> String {
-        "window.__tubeStreamTab = \(tabRawValue);\n" + loadRawScript()
+    public static func makeUserScript() -> String {
+        loadRawScript()
     }
 }

@@ -1,9 +1,6 @@
 (function() {
   if (window.__tubeStreamInjected) return;
   window.__tubeStreamInjected = true;
-  if (typeof window.__tubeStreamTab !== 'number') {
-    window.__tubeStreamTab = 0;
-  }
 
   window.__tubeStreamConfig = {
     adSkip: true,
@@ -207,7 +204,7 @@
     gainNode.gain.value = Math.max(0.5, Math.min(3.0, boost));
   }
 
-  // --- Dynamic YouTube / YouTube Music UI Customizer ---
+  // --- Dynamic YouTube UI Customizer ---
   function applyCustomUI() {
     if (!document.head) return;
     const id = '__ts_custom_ui_style';
@@ -224,7 +221,7 @@
     if (cfg.uiTheme === 'oled') {
       css += `
         html, body, ytd-app, #content, #page-manager, ytd-masthead, #container.ytd-masthead,
-        ytd-mini-guide-renderer, #guide-content.ytd-app, ytmusic-app, ytmusic-nav-bar, ytmusic-player-bar {
+        ytd-mini-guide-renderer, #guide-content.ytd-app {
           background-color: #000000 !important;
           --yt-spec-base-background: #000000 !important;
           --yt-spec-raised-background: #080808 !important;
@@ -233,13 +230,13 @@
       `;
     } else if (cfg.uiTheme === 'midnight') {
       css += `
-        html, body, ytd-app, #page-manager, ytmusic-app {
+        html, body, ytd-app, #page-manager {
           background-color: #0b1020 !important;
           --yt-spec-base-background: #0b1020 !important;
           --yt-spec-raised-background: #121a30 !important;
           --yt-spec-menu-background: #151f38 !important;
         }
-        ytd-masthead, #container.ytd-masthead, ytmusic-nav-bar, ytmusic-player-bar {
+        ytd-masthead, #container.ytd-masthead {
           background: rgba(15, 23, 42, 0.86) !important;
           backdrop-filter: blur(18px) !important;
           -webkit-backdrop-filter: blur(18px) !important;
@@ -248,7 +245,7 @@
       `;
     } else if (cfg.uiTheme === 'crimson') {
       css += `
-        html, body, ytd-app, #page-manager, ytmusic-app {
+        html, body, ytd-app, #page-manager {
           background-color: #11090c !important;
           --yt-spec-base-background: #11090c !important;
           --yt-spec-raised-background: #1a0d12 !important;
@@ -257,7 +254,7 @@
         .ytp-play-progress, .ytp-scrubber-button, #progress-bar #primaryProgress {
           background-color: #ff2952 !important;
         }
-        ytd-masthead, #container.ytd-masthead, ytmusic-nav-bar {
+        ytd-masthead, #container.ytd-masthead {
           background: rgba(24, 10, 15, 0.90) !important;
           backdrop-filter: blur(14px) !important;
         }
@@ -308,7 +305,6 @@
         ytd-banner-promo-renderer,
         ytd-statement-banner-renderer,
         ytd-mealbar-promo-renderer,
-        ytmusic-mealbar-promo-renderer,
         #masthead-ad,
         ytd-ad-slot-renderer,
         ytd-in-feed-ad-layout-renderer,
@@ -321,7 +317,7 @@
       `;
     }
 
-    if (cfg.audioOnly && window.__tubeStreamTab === 0) {
+    if (cfg.audioOnly) {
       css += `
         video.html5-main-video {
           opacity: 0 !important;
@@ -454,17 +450,13 @@
       }
     }
     if (!title) {
-      const ytMusicTitle = document.querySelector('.title.ytmusic-player-bar');
       const ytVideoTitle = document.querySelector('h1.ytd-watch-metadata yt-formatted-string');
-      title = (ytMusicTitle && ytMusicTitle.textContent) ||
-              (ytVideoTitle && ytVideoTitle.textContent) ||
-              document.title.replace(/ - YouTube( Music)?$/, '');
+      title = (ytVideoTitle && ytVideoTitle.textContent) ||
+              document.title.replace(/ - YouTube$/, '');
     }
     if (!artist) {
-      const ytMusicArtist = document.querySelector('.byline.ytmusic-player-bar');
       const ytChannel = document.querySelector('#owner #channel-name a');
-      artist = (ytMusicArtist && ytMusicArtist.textContent) ||
-               (ytChannel && ytChannel.textContent) || '';
+      artist = (ytChannel && ytChannel.textContent) || '';
     }
     return { title: (title || '').trim(), artist: (artist || '').trim(), artwork: artwork };
   }
@@ -485,7 +477,6 @@
     const meta = getMetadata();
     window.webkit.messageHandlers.tubeStream.postMessage({
       type: 'mediaState',
-      tab: window.__tubeStreamTab,
       isPlaying: isPlaying,
       stateChanged: stateChanged,
       title: meta.title,
@@ -563,7 +554,7 @@
         }
       }
 
-      const confirmBtn = document.querySelector('yt-confirm-dialog-renderer #confirm-button button, ytmusic-you-there-renderer button');
+      const confirmBtn = document.querySelector('yt-confirm-dialog-renderer #confirm-button button');
       if (confirmBtn && confirmBtn.offsetParent !== null) confirmBtn.click();
     }
 

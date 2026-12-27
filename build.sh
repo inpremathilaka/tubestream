@@ -8,7 +8,7 @@ CONTENTS="${APP_DIR}/Contents"
 MACOS_DIR="${CONTENTS}/MacOS"
 RES_DIR="${CONTENTS}/Resources"
 
-APP_VERSION="${APP_VERSION:-3.2.0}"
+APP_VERSION="${APP_VERSION:-3.3.0}"
 if [[ ! "${APP_VERSION}" =~ ^[0-9]+(\.[0-9]+)*(-[A-Za-z0-9.]+)?$ ]]; then
     echo "Error: Invalid APP_VERSION '${APP_VERSION}'" >&2
     exit 1

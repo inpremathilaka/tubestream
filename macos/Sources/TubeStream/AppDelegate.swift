@@ -15,7 +15,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var cleanUIMenuItem: NSMenuItem?
     private var audioOnlyMenuItem: NSMenuItem?
     private var dynamicTintMenuItem: NSMenuItem?
-    private var autoPauseMenuItem: NSMenuItem?
     private var adSkipMenuItem: NSMenuItem?
     private var themeItems: [UITheme: NSMenuItem] = [:]
     private var eqItems: [EQPreset: NSMenuItem] = [:]
@@ -63,7 +62,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         cleanUIMenuItem?.state = s.cleanUIEnabled ? .on : .off
         audioOnlyMenuItem?.state = s.audioOnlyEnabled ? .on : .off
         dynamicTintMenuItem?.state = s.dynamicTintEnabled ? .on : .off
-        autoPauseMenuItem?.state = s.autoPauseOtherEnabled ? .on : .off
         adSkipMenuItem?.state = s.adSkipEnabled ? .on : .off
         for (t, item) in themeItems {
             item.state = (s.uiTheme == t) ? .on : .off
@@ -178,9 +176,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let viewMenu = NSMenu(title: "View")
         viewMenu.delegate = self
         viewMenu.addItem(withTitle: "Quick Search...", action: #selector(MainWindowController.openQuickSearch), keyEquivalent: "k")
-        viewMenu.addItem(.separator())
-        viewMenu.addItem(withTitle: "YouTube", action: #selector(MainWindowController.selectYouTubeTab), keyEquivalent: "1")
-        viewMenu.addItem(withTitle: "YouTube Music", action: #selector(MainWindowController.selectMusicTab), keyEquivalent: "2")
         viewMenu.addItem(.separator())
         viewMenu.addItem(withTitle: "Back", action: #selector(MainWindowController.goBack), keyEquivalent: "[")
         viewMenu.addItem(withTitle: "Forward", action: #selector(MainWindowController.goForward), keyEquivalent: "]")
@@ -349,7 +344,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pipItem.keyEquivalentModifierMask = [.command, .shift]
         adSkipMenuItem = playMenu.addItem(withTitle: "Auto-Skip Ads", action: #selector(MainWindowController.toggleAdSkip), keyEquivalent: "A")
         adSkipMenuItem?.keyEquivalentModifierMask = [.command, .shift]
-        autoPauseMenuItem = playMenu.addItem(withTitle: "Smart Auto-Pause Other Tab", action: #selector(MainWindowController.toggleAutoPauseOther), keyEquivalent: "")
 
         playMenuItem.submenu = playMenu
         mainMenu.addItem(playMenuItem)

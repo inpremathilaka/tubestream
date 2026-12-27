@@ -8,8 +8,7 @@ final class ModelsAndStoresTests: XCTestCase {
             title: "Demo",
             urlString: "https://www.youtube.com/watch?v=abc&t=5s",
             timestampSeconds: 3665,
-            note: "Solo",
-            tabRawValue: 0
+            note: "Solo"
         )
         XCTAssertEqual(bm.formattedTime, "1:01:05")
         XCTAssertEqual(bm.jumpURL?.absoluteString, "https://www.youtube.com/watch?v=abc&t=3665s")
@@ -40,7 +39,7 @@ final class ModelsAndStoresTests: XCTestCase {
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let store = BookmarkStore(defaults: defaults, key: "bm")
-        store.add(title: "Test", urlString: "https://youtu.be/abc", seconds: 90, note: "Chorus", tab: .youtube)
+        store.add(title: "Test", urlString: "https://youtu.be/abc", seconds: 90, note: "Chorus")
         XCTAssertEqual(store.bookmarks.count, 1)
         XCTAssertEqual(store.bookmarks.first?.formattedTime, "01:30")
 
@@ -51,10 +50,10 @@ final class ModelsAndStoresTests: XCTestCase {
     }
 
     func testSharedWebScriptLoads() {
-        let script = TubeStreamWebScript.makeUserScript(tabRawValue: 1)
-        XCTAssertTrue(script.contains("window.__tubeStreamTab = 1;"))
+        let script = TubeStreamWebScript.makeUserScript()
         XCTAssertTrue(script.contains("__tubeStreamApplyConfig"))
         XCTAssertTrue(script.contains("__tsCaptureSnapshotDataURL"))
         XCTAssertTrue(script.contains("__tsSetLoopA"))
+        XCTAssertFalse(script.contains("ytmusic-"))
     }
 }

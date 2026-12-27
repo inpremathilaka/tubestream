@@ -28,7 +28,7 @@ final class CustomCSSWindowController: NSWindowController {
     private func setupUI() {
         guard let content = window?.contentView else { return }
 
-        let hint = NSTextField(labelWithString: "Add custom CSS rules injected into YouTube & YouTube Music:")
+        let hint = NSTextField(labelWithString: "Add custom CSS rules injected into YouTube:")
         hint.font = NSFont.systemFont(ofSize: 12)
         hint.textColor = .secondaryLabelColor
         hint.translatesAutoresizingMaskIntoConstraints = false

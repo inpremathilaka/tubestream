@@ -17,12 +17,8 @@ final class WeakScriptMessageHandler: NSObject, WKScriptMessageHandler {
 final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolbarDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
 
     private var youtubeWebView: WKWebView!
-    private var musicWebView: WKWebView?
-    private(set) var currentTab: ServiceTab = .youtube
-    private var lastPlayingTab: ServiceTab = .youtube
     private var containerView: NSView!
 
-    private var tabSegmentedControl: NSSegmentedControl!
     private var backButton: NSButton!
     private var forwardButton: NSButton!
     private var reloadButton: NSButton!
@@ -47,20 +43,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
     private var lastNowPlaying: NowPlayingState?
     private var pendingSnapshotRequest = false
 
-    private var activeWebView: WKWebView {
-        if currentTab == .youtubeMusic, let mv = musicWebView {
-            return mv
-        }
-        return youtubeWebView
-    }
-
-    private var playbackTargetWebView: WKWebView {
-        if lastPlayingTab == .youtubeMusic, let mv = musicWebView {
-            return mv
-        }
-        return activeWebView
-    }
-
     init() {
         let initialRect = NSRect(x: 0, y: 0, width: 1280, height: 820)
         let window = NSWindow(
@@ -70,7 +52,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
             defer: false
         )
         window.minSize = NSSize(width: 360, height: 320)
-        window.title = "TubeStream"
+        window.title = "YouTube — TubeStream"
         window.titleVisibility = .hidden
         window.toolbarStyle = .unifiedCompact
         window.appearance = NSAppearance(named: .darkAqua)
@@ -83,12 +65,12 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         window.delegate = self
 
         setupContainer()
-        setupWebViews()
+        setupWebView()
         setupToolbar()
         setupMediaAndHotKeys()
         applyWindowThemeColor()
-
-        switchToTab(AppSettings.shared.lastTab)
+        syncConfigToWebView()
+        updateNavigationButtons()
     }
 
     required init?(coder: NSCoder) {
@@ -122,7 +104,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         window.contentView = containerView
     }
 
-    private func makeWebViewConfiguration(for tab: ServiceTab) -> WKWebViewConfiguration {
+    private func makeWebViewConfiguration() -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.preferences.isElementFullscreenEnabled = true
@@ -130,7 +112,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         config.allowsAirPlayForMediaPlayback = true
 
         let script = WKUserScript(
-            source: TubeStreamWebScript.makeUserScript(tabRawValue: tab.rawValue),
+            source: TubeStreamWebScript.makeUserScript(),
             injectionTime: .atDocumentEnd,
             forMainFrameOnly: true
         )
@@ -139,8 +121,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         return config
     }
 
-    private func createWebView(for tab: ServiceTab) -> WKWebView {
-        let webView = WKWebView(frame: containerView.bounds, configuration: makeWebViewConfiguration(for: tab))
+    private func setupWebView() {
+        let webView = WKWebView(frame: containerView.bounds, configuration: makeWebViewConfiguration())
         webView.autoresizingMask = [.width, .height]
         webView.customUserAgent = kSafariUserAgent
         webView.allowsBackForwardNavigationGestures = true
@@ -149,22 +131,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         webView.uiDelegate = self
         webView.wantsLayer = true
         webView.layer?.backgroundColor = NSColor(srgbRed: 0.06, green: 0.06, blue: 0.06, alpha: 1.0).cgColor
-        webView.load(URLRequest(url: tab.homeURL))
-        return webView
-    }
-
-    private func setupWebViews() {
-        youtubeWebView = createWebView(for: .youtube)
+        webView.load(URLRequest(url: kYouTubeHomeURL))
+        youtubeWebView = webView
         containerView.addSubview(youtubeWebView)
-    }
-
-    private func ensureMusicWebView() -> WKWebView {
-        if let existing = musicWebView { return existing }
-        let mv = createWebView(for: .youtubeMusic)
-        mv.isHidden = true
-        containerView.addSubview(mv)
-        musicWebView = mv
-        return mv
     }
 
     private func setupMediaAndHotKeys() {
@@ -189,12 +158,11 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
 
     private enum ToolbarID {
         static let navGroup = NSToolbarItem.Identifier("navGroup")
-        static let serviceTabs = NSToolbarItem.Identifier("serviceTabs")
         static let actionsGroup = NSToolbarItem.Identifier("actionsGroup")
     }
 
     private func setupToolbar() {
-        let toolbar = NSToolbar(identifier: "TubeStreamToolbarV21")
+        let toolbar = NSToolbar(identifier: "TubeStreamToolbarV22")
         toolbar.delegate = self
         toolbar.displayMode = .iconOnly
         toolbar.allowsUserCustomization = false
@@ -202,7 +170,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
     }
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [ToolbarID.navGroup, .flexibleSpace, ToolbarID.serviceTabs, .flexibleSpace, ToolbarID.actionsGroup]
+        [ToolbarID.navGroup, .flexibleSpace, ToolbarID.actionsGroup]
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -231,28 +199,6 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
             stack.addArrangedSubview(reloadButton)
             stack.addArrangedSubview(homeBtn)
             item.view = stack
-            return item
-
-        case ToolbarID.serviceTabs:
-            let item = NSToolbarItem(itemIdentifier: itemIdentifier)
-            let control = NSSegmentedControl(
-                labels: ["YouTube", "Music"],
-                trackingMode: .selectOne,
-                target: self,
-                action: #selector(tabSegmentChanged(_:))
-            )
-            control.segmentStyle = .rounded
-            control.selectedSegment = currentTab.rawValue
-            control.setWidth(96, forSegment: 0)
-            control.setWidth(92, forSegment: 1)
-            if let ytImg = NSImage(systemSymbolName: "play.rectangle.fill", accessibilityDescription: "YouTube") {
-                control.setImage(ytImg, forSegment: 0)
-            }
-            if let musicImg = NSImage(systemSymbolName: "music.note", accessibilityDescription: "YouTube Music") {
-                control.setImage(musicImg, forSegment: 1)
-            }
-            tabSegmentedControl = control
-            item.view = control
             return item
 
         case ToolbarID.actionsGroup:
@@ -302,12 +248,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         return btn
     }
 
-    func syncConfigToAllWebViews() {
-        syncConfig(to: youtubeWebView)
-        if let mv = musicWebView { syncConfig(to: mv) }
-    }
-
-    private func syncConfig(to webView: WKWebView) {
+    func syncConfigToWebView() {
         let s = AppSettings.shared
         let cssData = try? JSONSerialization.data(withJSONObject: [s.customCSS], options: [])
         let cssArrayStr = cssData.flatMap { String(data: $0, encoding: .utf8) } ?? "[\"\"]"
@@ -328,7 +269,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
             customCSS: (\(cssArrayStr))[0]
         });
         """
-        webView.evaluateJavaScript(js, completionHandler: nil)
+        youtubeWebView.evaluateJavaScript(js, completionHandler: nil)
     }
 
     private func applyWindowThemeColor() {
@@ -347,38 +288,38 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
     func setUITheme(_ theme: UITheme) {
         AppSettings.shared.uiTheme = theme
         applyWindowThemeColor()
-        syncConfigToAllWebViews()
+        syncConfigToWebView()
         showToast("Theme: \(theme.label)")
     }
 
     @objc func toggleFocusMode() {
         AppSettings.shared.focusModeEnabled.toggle()
         updateFocusButtonAppearance()
-        syncConfigToAllWebViews()
+        syncConfigToWebView()
         showToast("Focus Mode: \(AppSettings.shared.focusModeEnabled ? "ON" : "OFF")")
     }
 
     @objc func toggleHideComments() {
         AppSettings.shared.hideCommentsEnabled.toggle()
-        syncConfigToAllWebViews()
+        syncConfigToWebView()
         showToast("Hide Comments: \(AppSettings.shared.hideCommentsEnabled ? "ON" : "OFF")")
     }
 
     @objc func toggleHideSidebar() {
         AppSettings.shared.hideSidebarEnabled.toggle()
-        syncConfigToAllWebViews()
+        syncConfigToWebView()
         showToast("Hide Sidebar: \(AppSettings.shared.hideSidebarEnabled ? "ON" : "OFF")")
     }
 
     @objc func toggleCleanUI() {
         AppSettings.shared.cleanUIEnabled.toggle()
-        syncConfigToAllWebViews()
+        syncConfigToWebView()
         showToast("Clean Feed UI: \(AppSettings.shared.cleanUIEnabled ? "ON" : "OFF")")
     }
 
     @objc func toggleAudioOnlyMode() {
         AppSettings.shared.audioOnlyEnabled.toggle()
-        syncConfigToAllWebViews()
+        syncConfigToWebView()
         showToast("Audio-Only Mode: \(AppSettings.shared.audioOnlyEnabled ? "ON" : "OFF")")
     }
 
@@ -392,76 +333,67 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
 
     func setEQPreset(_ preset: EQPreset) {
         AppSettings.shared.eqPreset = preset
-        syncConfigToAllWebViews()
+        syncConfigToWebView()
         showToast("Audio EQ: \(preset.label)")
     }
 
     func setVolumeBoost(_ boost: Double) {
         AppSettings.shared.volumeBoost = boost
-        syncConfigToAllWebViews()
+        syncConfigToWebView()
         showToast("Volume Boost: \(Int(boost * 100))%")
     }
 
     @objc func setLoopPointA() {
-        activeWebView.evaluateJavaScript("window.__tsSetLoopA && window.__tsSetLoopA();", completionHandler: nil)
+        youtubeWebView.evaluateJavaScript("window.__tsSetLoopA && window.__tsSetLoopA();", completionHandler: nil)
     }
 
     @objc func setLoopPointB() {
-        activeWebView.evaluateJavaScript("window.__tsSetLoopB && window.__tsSetLoopB();", completionHandler: nil)
+        youtubeWebView.evaluateJavaScript("window.__tsSetLoopB && window.__tsSetLoopB();", completionHandler: nil)
     }
 
     @objc func clearABLoop() {
-        activeWebView.evaluateJavaScript("window.__tsClearLoop && window.__tsClearLoop();", completionHandler: nil)
+        youtubeWebView.evaluateJavaScript("window.__tsClearLoop && window.__tsClearLoop();", completionHandler: nil)
     }
 
     @objc func captureVideoSnapshot() {
         pendingSnapshotRequest = true
-        activeWebView.evaluateJavaScript("window.__tsCaptureSnapshot && window.__tsCaptureSnapshot();", completionHandler: nil)
+        youtubeWebView.evaluateJavaScript("window.__tsCaptureSnapshot && window.__tsCaptureSnapshot();", completionHandler: nil)
     }
 
     @objc func openQuickSearch() {
         if quickSearchController == nil {
             let qc = QuickSearchPanelController()
-            qc.onSubmit = { [weak self] query, tab in
-                self?.handleQuickSearch(query: query, tab: tab)
+            qc.onSubmit = { [weak self] query in
+                self?.handleQuickSearch(query: query)
             }
             quickSearchController = qc
         }
-        quickSearchController?.open(defaultTab: currentTab, relativeTo: window)
+        quickSearchController?.open(relativeTo: window)
     }
 
-    private func handleQuickSearch(query: String, tab: ServiceTab) {
+    private func handleQuickSearch(query: String) {
         if let url = URL(string: query), URLValidator.isYouTubeURL(url) {
-            let targetTab: ServiceTab = URLValidator.isYouTubeMusicURL(url) ? .youtubeMusic : .youtube
-            switchToTab(targetTab)
-            activeWebView.load(URLRequest(url: url))
+            youtubeWebView.load(URLRequest(url: url))
             showAndFocusWindow()
             return
         }
-        switchToTab(tab)
-        var comps = URLComponents(url: tab.homeURL, resolvingAgainstBaseURL: false)
-        if tab == .youtube {
-            comps?.path = "/results"
-            comps?.queryItems = [URLQueryItem(name: "search_query", value: query)]
-        } else {
-            comps?.path = "/search"
-            comps?.queryItems = [URLQueryItem(name: "q", value: query)]
-        }
+        var comps = URLComponents(url: kYouTubeHomeURL, resolvingAgainstBaseURL: false)
+        comps?.path = "/results"
+        comps?.queryItems = [URLQueryItem(name: "search_query", value: query)]
         if let targetURL = comps?.url {
-            activeWebView.load(URLRequest(url: targetURL))
+            youtubeWebView.load(URLRequest(url: targetURL))
             showAndFocusWindow()
         }
     }
 
     @objc func addCurrentBookmark() {
-        guard let url = activeWebView.url, URLValidator.isYouTubeURL(url) else {
+        guard let url = youtubeWebView.url, URLValidator.isYouTubeURL(url) else {
             showToast("Open a YouTube video first to bookmark")
             return
         }
-        let pageTitle = (activeWebView.title ?? url.absoluteString)
-            .replacingOccurrences(of: " - YouTube Music", with: "")
+        let pageTitle = (youtubeWebView.title ?? url.absoluteString)
             .replacingOccurrences(of: " - YouTube", with: "")
-        activeWebView.evaluateJavaScript("(function(){ const v=document.querySelector('video'); return v ? Math.floor(v.currentTime || 0) : 0; })();") { [weak self] res, _ in
+        youtubeWebView.evaluateJavaScript("(function(){ const v=document.querySelector('video'); return v ? Math.floor(v.currentTime || 0) : 0; })();") { [weak self] res, _ in
             guard let self = self else { return }
             let secs = (res as? Int) ?? Int((res as? Double) ?? 0)
             let alert = NSAlert()
@@ -477,8 +409,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
                     title: pageTitle,
                     urlString: url.absoluteString,
                     seconds: secs,
-                    note: noteField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
-                    tab: self.currentTab
+                    note: noteField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
                 )
                 self.showToast("Bookmark saved!")
             }
@@ -489,10 +420,8 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         if bookmarksController == nil {
             let bc = BookmarksWindowController()
             bc.onOpenBookmark = { [weak self] bm in
-                guard let self = self, let targetURL = bm.jumpURL else { return }
-                let tab = ServiceTab(rawValue: bm.tabRawValue) ?? .youtube
-                self.switchToTab(tab)
-                self.activeWebView.load(URLRequest(url: targetURL))
+                guard let self = self, let targetURL = bm.jumpURL, URLValidator.isYouTubeURL(targetURL) else { return }
+                self.youtubeWebView.load(URLRequest(url: targetURL))
                 self.showAndFocusWindow()
                 self.showToast("Jumped to \(bm.formattedTime)")
             }
@@ -508,7 +437,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
             let cc = CustomCSSWindowController()
             cc.onSaveCSS = { [weak self] css in
                 AppSettings.shared.customCSS = css
-                self?.syncConfigToAllWebViews()
+                self?.syncConfigToWebView()
                 self?.showToast(css.isEmpty ? "Custom CSS cleared" : "Custom CSS applied!")
             }
             customCSSController = cc
@@ -551,16 +480,15 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
     func showToast(_ message: String) {
         guard let data = try? JSONSerialization.data(withJSONObject: [message], options: []),
               let jsonArr = String(data: data, encoding: .utf8) else { return }
-        activeWebView.evaluateJavaScript("window.__tubeStreamToast && window.__tubeStreamToast((\(jsonArr))[0]);", completionHandler: nil)
+        youtubeWebView.evaluateJavaScript("window.__tubeStreamToast && window.__tubeStreamToast((\(jsonArr))[0]);", completionHandler: nil)
     }
 
     @objc func downloadCurrentMedia() {
-        guard let url = activeWebView.url, URLValidator.isYouTubeURL(url) else {
+        guard let url = youtubeWebView.url, URLValidator.isYouTubeURL(url) else {
             showToast("Open a YouTube video or song to download")
             return
         }
-        let pageTitle = activeWebView.title?
-            .replacingOccurrences(of: " - YouTube Music", with: "")
+        let pageTitle = youtubeWebView.title?
             .replacingOccurrences(of: " - YouTube", with: "")
         MediaDownloader.shared.promptAndDownload(url: url, suggestedTitle: pageTitle, parentWindow: window) { [weak self] msg in
             self?.showToast(msg)
@@ -571,38 +499,10 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         MediaDownloader.shared.showDownloadsWindow()
     }
 
-    @objc func tabSegmentChanged(_ sender: NSSegmentedControl) {
-        if let tab = ServiceTab(rawValue: sender.selectedSegment) {
-            switchToTab(tab)
-        }
-    }
-
-    @objc func selectYouTubeTab() { switchToTab(.youtube) }
-    @objc func selectMusicTab() { switchToTab(.youtubeMusic) }
-
-    func switchToTab(_ tab: ServiceTab) {
-        currentTab = tab
-        AppSettings.shared.lastTab = tab
-        tabSegmentedControl?.selectedSegment = tab.rawValue
-
-        if tab == .youtube {
-            youtubeWebView.isHidden = false
-            musicWebView?.isHidden = true
-        } else {
-            let mv = ensureMusicWebView()
-            youtubeWebView.isHidden = true
-            mv.isHidden = false
-        }
-
-        syncConfig(to: activeWebView)
-        updateNavigationButtons()
-        window?.title = "\(tab.title) — TubeStream"
-    }
-
-    @objc func goBack() { if activeWebView.canGoBack { activeWebView.goBack() } }
-    @objc func goForward() { if activeWebView.canGoForward { activeWebView.goForward() } }
-    @objc func reloadPage() { activeWebView.reload() }
-    @objc func goHome() { activeWebView.load(URLRequest(url: currentTab.homeURL)) }
+    @objc func goBack() { if youtubeWebView.canGoBack { youtubeWebView.goBack() } }
+    @objc func goForward() { if youtubeWebView.canGoForward { youtubeWebView.goForward() } }
+    @objc func reloadPage() { youtubeWebView.reload() }
+    @objc func goHome() { youtubeWebView.load(URLRequest(url: kYouTubeHomeURL)) }
 
     @objc func openLinkFromClipboard() {
         guard let raw = NSPasteboard.general.string(forType: .string) else {
@@ -618,11 +518,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
             return
         }
 
-        let isMusic = URLValidator.isYouTubeMusicURL(targetURL)
-        switchToTab(isMusic ? .youtubeMusic : .youtube)
-        activeWebView.load(URLRequest(url: targetURL))
+        youtubeWebView.load(URLRequest(url: targetURL))
         showAndFocusWindow()
-        showToast("Opening \(isMusic ? "YouTube Music" : "YouTube") link...")
+        showToast("Opening YouTube link...")
     }
 
     @objc func toggleCompactMode() {
@@ -664,7 +562,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
             }
         })();
         """
-        activeWebView.evaluateJavaScript(js, completionHandler: nil)
+        youtubeWebView.evaluateJavaScript(js, completionHandler: nil)
     }
 
     @objc func toggleAlwaysOnTop() {
@@ -678,19 +576,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
     @objc func toggleAdSkip() {
         AppSettings.shared.adSkipEnabled.toggle()
         updateAdSkipButtonAppearance()
-        syncConfigToAllWebViews()
+        syncConfigToWebView()
         showToast("Auto-Skip Ads: \(AppSettings.shared.adSkipEnabled ? "ON" : "OFF")")
     }
 
     @objc func toggleHideShorts() {
         AppSettings.shared.hideShortsEnabled.toggle()
-        syncConfigToAllWebViews()
+        syncConfigToWebView()
         showToast("Hide Shorts: \(AppSettings.shared.hideShortsEnabled ? "ON" : "OFF")")
-    }
-
-    @objc func toggleAutoPauseOther() {
-        AppSettings.shared.autoPauseOtherEnabled.toggle()
-        showToast("Smart Auto-Pause: \(AppSettings.shared.autoPauseOtherEnabled ? "ON" : "OFF")")
     }
 
     private func updateAdSkipButtonAppearance() {
@@ -702,14 +595,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
 
     func setPreferredQuality(_ quality: VideoQuality) {
         AppSettings.shared.preferredQuality = quality
-        syncConfigToAllWebViews()
+        syncConfigToWebView()
         showToast("Default Quality: \(quality.label)")
     }
 
     func setPlaybackRate(_ rate: Double) {
         let clamped = max(0.5, min(3.0, (rate * 4).rounded() / 4))
         AppSettings.shared.playbackRate = clamped
-        syncConfigToAllWebViews()
+        syncConfigToWebView()
         showToast(String(format: "Speed: %.2gx", clamped))
     }
 
@@ -745,15 +638,14 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         guard let end = sleepEndDate else { return }
         if Date() >= end {
             cancelSleepTimer(silent: true)
-            pauseAllTabs()
+            pausePlayback()
             showToast("Sleep Timer ended — Playback paused")
         }
         notifyStatusObservers()
     }
 
-    private func pauseAllTabs() {
+    private func pausePlayback() {
         youtubeWebView.evaluateJavaScript("window.__tubeStreamForcePause && window.__tubeStreamForcePause();", completionHandler: nil)
-        musicWebView?.evaluateJavaScript("window.__tubeStreamForcePause && window.__tubeStreamForcePause();", completionHandler: nil)
     }
 
     @objc func togglePlayPause() {
@@ -765,7 +657,7 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
             if (v) { v.paused ? v.play() : v.pause(); }
         })();
         """
-        playbackTargetWebView.evaluateJavaScript(js, completionHandler: nil)
+        youtubeWebView.evaluateJavaScript(js, completionHandler: nil)
     }
 
     private func sendPlay(_ shouldPlay: Bool) {
@@ -775,26 +667,26 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
             if (v) { \(shouldPlay ? "v.play()" : "v.pause()"); }
         })();
         """
-        playbackTargetWebView.evaluateJavaScript(js, completionHandler: nil)
+        youtubeWebView.evaluateJavaScript(js, completionHandler: nil)
     }
 
     @objc func nextTrack() {
         let js = "const b = document.querySelector('.ytp-next-button, .next-button'); if (b) b.click();"
-        playbackTargetWebView.evaluateJavaScript(js, completionHandler: nil)
+        youtubeWebView.evaluateJavaScript(js, completionHandler: nil)
     }
 
     @objc func previousTrack() {
         let js = "const b = document.querySelector('.ytp-prev-button, .previous-button'); if (b) b.click();"
-        playbackTargetWebView.evaluateJavaScript(js, completionHandler: nil)
+        youtubeWebView.evaluateJavaScript(js, completionHandler: nil)
     }
 
-    @objc func zoomIn() { activeWebView.pageZoom = min(activeWebView.pageZoom + 0.1, 2.0) }
-    @objc func zoomOut() { activeWebView.pageZoom = max(activeWebView.pageZoom - 0.1, 0.5) }
-    @objc func zoomReset() { activeWebView.pageZoom = 1.0 }
+    @objc func zoomIn() { youtubeWebView.pageZoom = min(youtubeWebView.pageZoom + 0.1, 2.0) }
+    @objc func zoomOut() { youtubeWebView.pageZoom = max(youtubeWebView.pageZoom - 0.1, 0.5) }
+    @objc func zoomReset() { youtubeWebView.pageZoom = 1.0 }
 
     private func updateNavigationButtons() {
-        backButton?.isEnabled = activeWebView.canGoBack
-        forwardButton?.isEnabled = activeWebView.canGoForward
+        backButton?.isEnabled = youtubeWebView.canGoBack
+        forwardButton?.isEnabled = youtubeWebView.canGoForward
     }
 
     private func notifyStatusObservers() {
@@ -813,12 +705,9 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
             return
         }
 
-        guard type == "mediaState",
-              let tabRaw = body["tab"] as? Int,
-              let tab = ServiceTab(rawValue: tabRaw) else { return }
+        guard type == "mediaState" else { return }
 
         let isPlaying = body["isPlaying"] as? Bool ?? false
-        let stateChanged = body["stateChanged"] as? Bool ?? false
         let title = body["title"] as? String ?? ""
         let artist = body["artist"] as? String ?? ""
         let artwork = body["artwork"] as? String ?? ""
@@ -826,34 +715,22 @@ final class MainWindowController: NSWindowController, NSWindowDelegate, NSToolba
         let currentTime = body["currentTime"] as? Double ?? 0
         let rate = body["playbackRate"] as? Double ?? 1.0
 
-        if isPlaying && stateChanged && AppSettings.shared.autoPauseOtherEnabled {
-            if tab == .youtube, let mv = musicWebView {
-                mv.evaluateJavaScript("window.__tubeStreamForcePause && window.__tubeStreamForcePause();", completionHandler: nil)
-            } else if tab == .youtubeMusic {
-                youtubeWebView.evaluateJavaScript("window.__tubeStreamForcePause && window.__tubeStreamForcePause();", completionHandler: nil)
-            }
-        }
-
-        if isPlaying || tab == lastPlayingTab {
-            if isPlaying { lastPlayingTab = tab }
-            let state = NowPlayingState(
-                tab: tab,
-                title: title,
-                artist: artist,
-                artworkURL: artwork,
-                duration: duration,
-                currentTime: currentTime,
-                isPlaying: isPlaying,
-                playbackRate: rate
-            )
-            lastNowPlaying = state
-            MediaBridge.shared.update(state: state)
-            notifyStatusObservers()
-        }
+        let state = NowPlayingState(
+            title: title,
+            artist: artist,
+            artworkURL: artwork,
+            duration: duration,
+            currentTime: currentTime,
+            isPlaying: isPlaying,
+            playbackRate: rate
+        )
+        lastNowPlaying = state
+        MediaBridge.shared.update(state: state)
+        notifyStatusObservers()
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        syncConfig(to: webView)
+        syncConfigToWebView()
         updateNavigationButtons()
     }
 

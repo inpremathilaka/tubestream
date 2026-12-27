@@ -8,11 +8,9 @@ function getInjectedScriptPath(isPackaged = false, resourcesPath = '') {
   return path.resolve(__dirname, '../../../shared/web-inject.js');
 }
 
-function buildInjectedScript(tabIndex, opts = {}) {
+function buildInjectedScript(opts = {}) {
   const scriptPath = opts.scriptPath || getInjectedScriptPath(!!opts.isPackaged, opts.resourcesPath);
-  const raw = fs.readFileSync(scriptPath, 'utf8');
-  const idx = tabIndex === 1 ? 1 : 0;
-  return `window.__tubeStreamTab = ${idx};\n${raw}`;
+  return fs.readFileSync(scriptPath, 'utf8');
 }
 
 module.exports = {

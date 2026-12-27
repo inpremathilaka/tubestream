@@ -27,14 +27,13 @@ const {
 } = require('./settings-store');
 const {
   isYouTubeURL,
-  isYouTubeMusicURL,
   isAllowedInAppURL,
   isSafeExternalURL,
   isPathInsideDir
 } = require('./url-validator');
 
 const TOOLBAR_HEIGHT = 44;
-const HOME_URLS = ['https://www.youtube.com', 'https://music.youtube.com'];
+const HOME_URL = 'https://www.youtube.com';
 const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
 const PRELOAD_PATH = path.join(__dirname, '../preload/preload.js');
 const RENDERER_DIR = path.join(__dirname, '../renderer');
@@ -55,9 +54,7 @@ const REMOTE_WEB_PREFS = {
 let mainWin = null;
 let downloadsWin = null;
 let tray = null;
-let views = [null, null];
-let attachedView = null;
-let currentTab = 0;
+let mainView = null;
 let isQuitting = false;
 let sleepTimer = null;
 let isCompact = false;
@@ -112,7 +109,7 @@ const downloader = new Downloader((state) => {
 });
 
 function activeView() {
-  return views[currentTab] || views[0];
+  return mainView;
 }
 
 function evalInActiveView(js) {
@@ -125,7 +122,6 @@ function pushToolbarState() {
   if (!mainWin || mainWin.isDestroyed()) return;
   const activeDownloads = downloader.items.filter(i => i.status === 'downloading' || i.status === 'processing').length;
   mainWin.webContents.send('toolbar-state', {
-    tab: currentTab,
     focusMode: cfg.focusMode,
     alwaysOnTop: cfg.alwaysOnTop,
     adSkip: cfg.adSkip,
@@ -146,7 +142,6 @@ function refreshMenu() {
     addBookmark,
     openBookmarksWindow,
     openCustomCSSEditor,
-    switchTab,
     syncConfigToViews,
     toggleCompact,
     togglePin,
@@ -161,8 +156,7 @@ function refreshMenu() {
 
 function syncConfigToViews() {
   saveSettings(settingsPath(), cfg);
-  const js = `window.__tubeStreamApplyConfig && window.__tubeStreamApplyConfig(${JSON.stringify(cfg)});`;
-  views.forEach(v => { if (v) v.webContents.executeJavaScript(js).catch(() => {}); });
+  evalInActiveView(`window.__tubeStreamApplyConfig && window.__tubeStreamApplyConfig(${JSON.stringify(cfg)});`);
   pushToolbarState();
   refreshMenu();
 }
@@ -177,15 +171,15 @@ function resizeActiveView() {
   activeView().setBounds({ x: 0, y: TOOLBAR_HEIGHT, width: w, height: Math.max(100, h - TOOLBAR_HEIGHT) });
 }
 
-function createView(tabIdx) {
+function createYouTubeView() {
   const view = new WebContentsView({
     webPreferences: REMOTE_WEB_PREFS
   });
   view.webContents.setUserAgent(view.webContents.getUserAgent().replace(/Electron\/[\d.]+\s/, ''));
-  view.webContents.loadURL(HOME_URLS[tabIdx]);
+  view.webContents.loadURL(HOME_URL);
   view.webContents.on('did-finish-load', () => {
     try {
-      const script = buildInjectedScript(tabIdx, {
+      const script = buildInjectedScript({
         isPackaged: app.isPackaged,
         resourcesPath: process.resourcesPath
       });
@@ -194,25 +188,7 @@ function createView(tabIdx) {
     syncConfigToViews();
   });
   attachRemoteNavigationGuards(view.webContents);
-  views[tabIdx] = view;
   return view;
-}
-
-function switchTab(idx) {
-  const targetIdx = idx === 1 ? 1 : 0;
-  currentTab = targetIdx;
-  if (!views[targetIdx]) createView(targetIdx);
-  const nextView = views[targetIdx];
-  if (attachedView && attachedView !== nextView) {
-    mainWin.contentView.removeChildView(attachedView);
-  }
-  if (attachedView !== nextView) {
-    mainWin.contentView.addChildView(nextView);
-    attachedView = nextView;
-  }
-  resizeActiveView();
-  syncConfigToViews();
-  mainWin.setTitle(targetIdx === 0 ? 'YouTube — TubeStream' : 'YouTube Music — TubeStream');
 }
 
 function captureSnapshot() {
@@ -241,16 +217,13 @@ function captureSnapshot() {
 
 function openQuickSearchPrompt() {
   const win = new BrowserWindow({
-    width: 480, height: 150, parent: mainWin, modal: false, resizable: false,
+    width: 480, height: 120, parent: mainWin, modal: false, resizable: false,
     backgroundColor: '#16161c', title: 'Quick Search — TubeStream',
     webPreferences: LOCAL_WEB_PREFS
   });
   win.setMenuBarVisibility(false);
   lockLocalWindow(win);
   win.loadFile(path.join(RENDERER_DIR, 'quick-search.html'));
-  win.webContents.on('did-finish-load', () => {
-    win.webContents.send('quick-search-init', { tab: currentTab });
-  });
 }
 
 function addBookmark() {
@@ -261,10 +234,10 @@ function addBookmark() {
     showToast('Open a YouTube video first to bookmark');
     return;
   }
-  const title = (v.webContents.getTitle() || url).replace(/ - YouTube( Music)?$/, '');
+  const title = (v.webContents.getTitle() || url).replace(/ - YouTube$/, '');
   v.webContents.executeJavaScript('(() => { const v = document.querySelector("video"); return v ? Math.floor(v.currentTime || 0) : 0; })()').then((sec) => {
     const t = Math.max(0, Number(sec) || 0);
-    bookmarks.unshift({ id: String(Date.now()), title, url, seconds: t, tab: currentTab });
+    bookmarks.unshift({ id: String(Date.now()), title, url, seconds: t });
     saveBookmarks(bookmarksPath(), bookmarks);
     const m = Math.floor(t / 60), s = t % 60;
     showToast(`Bookmarked @ ${m}:${s < 10 ? '0' : ''}${s}`);
@@ -329,7 +302,7 @@ function promptDownloadCurrent() {
     showToast('Open a YouTube video or song to download');
     return;
   }
-  const title = (v.webContents.getTitle() || '').replace(/ - YouTube( Music)?$/, '');
+  const title = (v.webContents.getTitle() || '').replace(/ - YouTube$/, '');
   openDownloadsWindow({ url, title });
 }
 
@@ -347,11 +320,9 @@ function openFromClipboard() {
     showToast('No valid YouTube link found in clipboard');
     return;
   }
-  const isMusic = isYouTubeMusicURL(target);
-  switchTab(isMusic ? 1 : 0);
   activeView().webContents.loadURL(target);
   mainWin.show();
-  showToast(`Opening ${isMusic ? 'YouTube Music' : 'YouTube'} link...`);
+  showToast('Opening YouTube link...');
 }
 
 function setSleepTimer(mins) {
@@ -359,9 +330,7 @@ function setSleepTimer(mins) {
   if (!mins) { showToast('Sleep Timer cancelled'); return; }
   showToast(`Sleep Timer set: ${mins} min`);
   sleepTimer = setTimeout(() => {
-    views.forEach(v => {
-      if (v) v.webContents.executeJavaScript("window.__tubeStreamForcePause && window.__tubeStreamForcePause();").catch(() => {});
-    });
+    evalInActiveView("window.__tubeStreamForcePause && window.__tubeStreamForcePause();");
     showToast('Sleep Timer ended — Playback paused');
   }, mins * 60 * 1000);
 }
@@ -439,7 +408,7 @@ function createMainWindow() {
     minWidth: 380,
     minHeight: 360,
     backgroundColor: '#0f0f0f',
-    title: 'TubeStream',
+    title: 'YouTube — TubeStream',
     icon: path.join(ASSETS_DIR, 'icon.png'),
     webPreferences: LOCAL_WEB_PREFS
   });
@@ -452,7 +421,10 @@ function createMainWindow() {
     if (!isQuitting) { e.preventDefault(); mainWin.hide(); }
   });
 
-  switchTab(0);
+  mainView = createYouTubeView();
+  mainWin.contentView.addChildView(mainView);
+  resizeActiveView();
+  syncConfigToViews();
   refreshMenu();
 
   const trayIconPath = path.join(ASSETS_DIR, 'tray-icon.png');
@@ -468,11 +440,10 @@ function createMainWindow() {
   }));
 }
 
-ipcMain.on('switch-tab', (_e, idx) => switchTab(idx));
 ipcMain.on('nav-back', () => activeView()?.webContents.goBack());
 ipcMain.on('nav-forward', () => activeView()?.webContents.goForward());
 ipcMain.on('nav-reload', () => activeView()?.webContents.reload());
-ipcMain.on('nav-home', () => activeView()?.webContents.loadURL(HOME_URLS[currentTab]));
+ipcMain.on('nav-home', () => activeView()?.webContents.loadURL(HOME_URL));
 ipcMain.on('prompt-download', promptDownloadCurrent);
 ipcMain.on('open-downloads', () => openDownloadsWindow(null));
 ipcMain.on('open-clipboard', openFromClipboard);
@@ -500,18 +471,13 @@ ipcMain.on('dl-reveal', (_e, filePath) => {
   }
 });
 ipcMain.on('quick-search-submit', (_e, payload) => {
-  const { q, tab } = payload || {};
+  const { q } = payload || {};
   if (typeof q !== 'string' || !q.trim()) return;
   if (isYouTubeURL(q)) {
-    const u = new URL(q);
-    switchTab(isYouTubeMusicURL(u) ? 1 : 0);
-    activeView().webContents.loadURL(u.toString());
+    activeView().webContents.loadURL(new URL(q).toString());
     return;
   }
-  switchTab(tab === 1 ? 1 : 0);
-  const target = tab === 1
-    ? new URL('/search?q=' + encodeURIComponent(q), HOME_URLS[1])
-    : new URL('/results?search_query=' + encodeURIComponent(q), HOME_URLS[0]);
+  const target = new URL('/results?search_query=' + encodeURIComponent(q), HOME_URL);
   activeView().webContents.loadURL(target.toString());
 });
 ipcMain.on('bookmark-open', (_e, id) => {
@@ -520,7 +486,6 @@ ipcMain.on('bookmark-open', (_e, id) => {
   try {
     const u = new URL(bm.url);
     if (bm.seconds > 0) u.searchParams.set('t', bm.seconds + 's');
-    switchTab(bm.tab === 1 ? 1 : 0);
     activeView().webContents.loadURL(u.toString());
     mainWin.show();
   } catch (_) {}

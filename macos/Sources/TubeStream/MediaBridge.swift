@@ -3,7 +3,6 @@ import MediaPlayer
 import TubeStreamCore
 
 struct NowPlayingState {
-    let tab: ServiceTab
     let title: String
     let artist: String
     let artworkURL: String
@@ -68,8 +67,8 @@ final class MediaBridge {
     func update(state: NowPlayingState) {
         let center = MPNowPlayingInfoCenter.default()
         var info: [String: Any] = [
-            MPMediaItemPropertyTitle: state.title.isEmpty ? state.tab.title : state.title,
-            MPMediaItemPropertyArtist: state.artist.isEmpty ? state.tab.title : state.artist,
+            MPMediaItemPropertyTitle: state.title.isEmpty ? "YouTube" : state.title,
+            MPMediaItemPropertyArtist: state.artist.isEmpty ? "YouTube" : state.artist,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: state.currentTime,
             MPNowPlayingInfoPropertyPlaybackRate: state.isPlaying ? state.playbackRate : 0.0
         ]

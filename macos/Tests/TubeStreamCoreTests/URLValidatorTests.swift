@@ -5,24 +5,19 @@ final class URLValidatorTests: XCTestCase {
     func testYouTubeURLs() {
         XCTAssertTrue(URLValidator.isYouTubeURL(URL(string: "https://www.youtube.com/watch?v=dQw4w9WgXcQ")!))
         XCTAssertTrue(URLValidator.isYouTubeURL(URL(string: "https://youtu.be/abc")!))
-        XCTAssertTrue(URLValidator.isYouTubeURL(URL(string: "https://music.youtube.com/watch?v=1")!))
         XCTAssertTrue(URLValidator.isYouTubeURL(URL(string: "https://youtube.com./watch?v=1")!))
 
+        XCTAssertFalse(URLValidator.isYouTubeURL(URL(string: "https://music.youtube.com/watch?v=1")!))
         XCTAssertFalse(URLValidator.isYouTubeURL(URL(string: "https://youtube.com.evil.com/watch?v=1")!))
         XCTAssertFalse(URLValidator.isYouTubeURL(URL(string: "https://evil-youtube.com/")!))
         XCTAssertFalse(URLValidator.isYouTubeURL(URL(string: "file:///etc/passwd")!))
         XCTAssertFalse(URLValidator.isYouTubeURL(URL(string: "--exec=id")!))
     }
 
-    func testYouTubeMusicURLs() {
-        XCTAssertTrue(URLValidator.isYouTubeMusicURL(URL(string: "https://music.youtube.com/watch?v=1")!))
-        XCTAssertFalse(URLValidator.isYouTubeMusicURL(URL(string: "https://www.youtube.com/watch?v=1")!))
-        XCTAssertFalse(URLValidator.isYouTubeMusicURL(URL(string: "https://music.youtube.com.evil.com/")!))
-    }
-
     func testInAppAndExternalURLs() {
         XCTAssertTrue(URLValidator.isAllowedInAppNavigationURL(URL(string: "https://accounts.google.com/signin")!))
         XCTAssertTrue(URLValidator.isAllowedInAppNavigationURL(URL(string: "about:blank")!))
+        XCTAssertFalse(URLValidator.isAllowedInAppNavigationURL(URL(string: "https://music.youtube.com/watch?v=1")!))
         XCTAssertFalse(URLValidator.isAllowedInAppNavigationURL(URL(string: "https://evil-google.com")!))
         XCTAssertFalse(URLValidator.isAllowedInAppNavigationURL(URL(string: "https://youtube.com.attacker.com")!))
 

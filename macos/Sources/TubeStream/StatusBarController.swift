@@ -55,10 +55,6 @@ final class StatusBarController: NSObject {
         ytItem.target = self
         menu.addItem(ytItem)
 
-        let musicItem = NSMenuItem(title: "Open YouTube Music", action: #selector(openMusic), keyEquivalent: "")
-        musicItem.target = self
-        menu.addItem(musicItem)
-
         let clipItem = NSMenuItem(title: "Open Link from Clipboard", action: #selector(openClipboard), keyEquivalent: "")
         clipItem.target = self
         menu.addItem(clipItem)
@@ -129,11 +125,6 @@ final class StatusBarController: NSObject {
     @objc private func nextTrack() { mainController?.nextTrack() }
     @objc private func prevTrack() { mainController?.previousTrack() }
     @objc private func openYouTube() {
-        mainController?.switchToTab(.youtube)
-        mainController?.showAndFocusWindow()
-    }
-    @objc private func openMusic() {
-        mainController?.switchToTab(.youtubeMusic)
         mainController?.showAndFocusWindow()
     }
     @objc private func openClipboard() { mainController?.openLinkFromClipboard() }

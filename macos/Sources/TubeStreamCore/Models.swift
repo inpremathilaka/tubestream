@@ -2,25 +2,7 @@ import Foundation
 
 public let kSafariUserAgent =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15"
-
-public enum ServiceTab: Int, Sendable {
-    case youtube = 0
-    case youtubeMusic = 1
-
-    public var title: String {
-        switch self {
-        case .youtube: return "YouTube"
-        case .youtubeMusic: return "YouTube Music"
-        }
-    }
-
-    public var homeURL: URL {
-        switch self {
-        case .youtube: return URL(string: "https://www.youtube.com")!
-        case .youtubeMusic: return URL(string: "https://music.youtube.com")!
-        }
-    }
-}
+public let kYouTubeHomeURL = URL(string: "https://www.youtube.com")!
 
 public enum VideoQuality: String, CaseIterable, Sendable {
     case auto = "auto"
@@ -80,7 +62,6 @@ public struct VideoBookmark: Codable, Identifiable, Equatable, Sendable {
     public let urlString: String
     public let timestampSeconds: Int
     public let note: String
-    public let tabRawValue: Int
     public let createdAt: Date
 
     public init(
@@ -89,7 +70,6 @@ public struct VideoBookmark: Codable, Identifiable, Equatable, Sendable {
         urlString: String,
         timestampSeconds: Int,
         note: String,
-        tabRawValue: Int,
         createdAt: Date = Date()
     ) {
         self.id = id
@@ -97,7 +77,6 @@ public struct VideoBookmark: Codable, Identifiable, Equatable, Sendable {
         self.urlString = urlString
         self.timestampSeconds = max(0, timestampSeconds)
         self.note = note
-        self.tabRawValue = tabRawValue
         self.createdAt = createdAt
     }
 

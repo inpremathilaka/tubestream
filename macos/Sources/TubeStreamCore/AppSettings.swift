@@ -6,10 +6,8 @@ public final class AppSettings {
     private let defaults: UserDefaults
 
     private enum Keys {
-        static let lastTab = "TubeStreamLastTab"
         static let adSkip = "TubeStreamAdSkipEnabled"
         static let hideShorts = "TubeStreamHideShortsEnabled"
-        static let autoPauseOther = "TubeStreamAutoPauseOtherEnabled"
         static let quality = "TubeStreamPreferredQuality"
         static let playbackRate = "TubeStreamPlaybackRate"
         static let uiTheme = "TubeStreamUITheme"
@@ -28,11 +26,6 @@ public final class AppSettings {
         self.defaults = defaults
     }
 
-    public var lastTab: ServiceTab {
-        get { ServiceTab(rawValue: defaults.integer(forKey: Keys.lastTab)) ?? .youtube }
-        set { defaults.set(newValue.rawValue, forKey: Keys.lastTab) }
-    }
-
     public var adSkipEnabled: Bool {
         get { defaults.object(forKey: Keys.adSkip) == nil ? true : defaults.bool(forKey: Keys.adSkip) }
         set { defaults.set(newValue, forKey: Keys.adSkip) }
@@ -41,11 +34,6 @@ public final class AppSettings {
     public var hideShortsEnabled: Bool {
         get { defaults.bool(forKey: Keys.hideShorts) }
         set { defaults.set(newValue, forKey: Keys.hideShorts) }
-    }
-
-    public var autoPauseOtherEnabled: Bool {
-        get { defaults.object(forKey: Keys.autoPauseOther) == nil ? true : defaults.bool(forKey: Keys.autoPauseOther) }
-        set { defaults.set(newValue, forKey: Keys.autoPauseOther) }
     }
 
     public var preferredQuality: VideoQuality {

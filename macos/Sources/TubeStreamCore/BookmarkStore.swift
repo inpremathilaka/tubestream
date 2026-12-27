@@ -14,13 +14,12 @@ public final class BookmarkStore {
         load()
     }
 
-    public func add(title: String, urlString: String, seconds: Int, note: String, tab: ServiceTab) {
+    public func add(title: String, urlString: String, seconds: Int, note: String) {
         let bm = VideoBookmark(
             title: title,
             urlString: urlString,
             timestampSeconds: max(0, seconds),
             note: note,
-            tabRawValue: tab.rawValue,
             createdAt: Date()
         )
         bookmarks.insert(bm, at: 0)
