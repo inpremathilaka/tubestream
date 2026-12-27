@@ -1,6 +1,10 @@
 .DS_Store
+.build/
+.swiftpm/
 TubeStream.app/
 TubeStream-Installer.pkg
+TubeStream-Installer.pkg.sha256
 TubeStream-macOS-*.zip
+TubeStream-macOS-*.zip.sha256
 desktop-win-linux/node_modules/
 desktop-win-linux/dist/

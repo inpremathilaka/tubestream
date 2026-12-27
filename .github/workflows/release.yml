@@ -6,12 +6,13 @@ on:
       - 'v*'
   workflow_dispatch:
 
-permissions:
-  contents: write
+permissions: {}
 
 jobs:
   build-macos-swift:
     runs-on: macos-15
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -29,16 +30,21 @@ jobs:
           chmod +x build.sh
           ./build.sh
           zip -r -y "TubeStream-macOS-${APP_VERSION}.zip" TubeStream.app
+          shasum -a 256 "TubeStream-macOS-${APP_VERSION}.zip" > "TubeStream-macOS-${APP_VERSION}.zip.sha256"
 
       - name: Upload macOS Release Assets
         uses: softprops/action-gh-release@v2
         with:
           files: |
             TubeStream-Installer.pkg
+            TubeStream-Installer.pkg.sha256
             TubeStream-macOS-*.zip
+            TubeStream-macOS-*.zip.sha256
 
   build-windows-electron:
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -50,11 +56,13 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          npm install
+          npm ci
           npx electron-builder --win --x64 --publish always
 
   build-linux-electron:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -66,5 +74,5 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          npm install
+          npm ci
           npx electron-builder --linux --x64 --publish always -c.extraMetadata.homepage="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}"

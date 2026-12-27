@@ -8,23 +8,35 @@ CONTENTS="${APP_DIR}/Contents"
 MACOS_DIR="${CONTENTS}/MacOS"
 RES_DIR="${CONTENTS}/Resources"
 
-APP_VERSION="${APP_VERSION:-3.1.0}"
+APP_VERSION="${APP_VERSION:-3.2.0}"
+if [[ ! "${APP_VERSION}" =~ ^[0-9]+(\.[0-9]+)*(-[A-Za-z0-9.]+)?$ ]]; then
+    echo "Error: Invalid APP_VERSION '${APP_VERSION}'" >&2
+    exit 1
+fi
+
 GITHUB_REPO="${GITHUB_REPO:-}"
 if [ -z "${GITHUB_REPO}" ] && [ -f ".github_repo" ]; then
-    GITHUB_REPO="$(cat .github_repo | tr -d '[:space:]')"
+    GITHUB_REPO="$(tr -d '[:space:]' < .github_repo)"
 fi
 
 UPDATE_FEED_URL=""
 if [ -n "${GITHUB_REPO}" ]; then
+    if [[ ! "${GITHUB_REPO}" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+        echo "Error: Invalid GITHUB_REPO '${GITHUB_REPO}'" >&2
+        exit 1
+    fi
     UPDATE_FEED_URL="https://api.github.com/repos/${GITHUB_REPO}/releases/latest"
 fi
 
+PKG_ROOT="$(mktemp -d)"
+trap 'rm -rf "${PKG_ROOT:-}"' EXIT
+
 echo "==> Creating app bundle structure (v${APP_VERSION})..."
-rm -rf "${APP_DIR}" "${PKG_NAME}" /tmp/TubeStreamPkgRoot
+rm -rf "${APP_DIR}" "${PKG_NAME}" "${PKG_NAME}.sha256"
 mkdir -p "${MACOS_DIR}" "${RES_DIR}"
 
 echo "==> Generating AppIcon.icns..."
-swift src/make_icon.swift "${RES_DIR}/AppIcon.icns"
+swift scripts/make_icon.swift "${RES_DIR}/AppIcon.icns"
 
 echo "==> Writing Info.plist..."
 cat > "${CONTENTS}/Info.plist" << EOF
@@ -62,36 +74,27 @@ cat > "${CONTENTS}/Info.plist" << EOF
 </plist>
 EOF
 
-echo "==> Compiling native ARM64 Swift binary (v${APP_VERSION})..."
-swiftc -O \
-    -target arm64-apple-macos13.0 \
-    -framework Cocoa \
-    -framework WebKit \
-    -framework MediaPlayer \
-    -framework Carbon \
-    -framework ServiceManagement \
-    src/Settings.swift \
-    src/Scripts.swift \
-    src/MediaBridge.swift \
-    src/GlobalHotKeys.swift \
-    src/Bookmarks.swift \
-    src/Downloader.swift \
-    src/Updater.swift \
-    src/main.swift \
-    -o "${MACOS_DIR}/${APP_NAME}"
+echo "==> Building native ARM64 Swift binary via SwiftPM (v${APP_VERSION})..."
+swift build -c release
+cp ".build/release/${APP_NAME}" "${MACOS_DIR}/${APP_NAME}"
+cp "shared/web-inject.js" "${RES_DIR}/web-inject.js"
+if [ -d ".build/release/TubeStream_TubeStreamWebScript.bundle" ]; then
+    cp -R ".build/release/TubeStream_TubeStreamWebScript.bundle" "${RES_DIR}/"
+fi
 
 echo "==> Ad-hoc code signing ${APP_DIR}..."
 codesign --force --deep --sign - "${APP_DIR}"
 
 echo "==> Packaging macOS Installer (${PKG_NAME})..."
-mkdir -p /tmp/TubeStreamPkgRoot
-cp -R "${APP_DIR}" /tmp/TubeStreamPkgRoot/
+cp -R "${APP_DIR}" "${PKG_ROOT}/"
 pkgbuild \
-    --root /tmp/TubeStreamPkgRoot \
+    --root "${PKG_ROOT}" \
     --install-location "/Applications" \
     --identifier "com.nisha.tubestream.pkg" \
     --version "${APP_VERSION}" \
     "${PKG_NAME}"
-rm -rf /tmp/TubeStreamPkgRoot
 
-echo "==> Done! Built ${PWD}/${APP_DIR} and ${PWD}/${PKG_NAME} (v${APP_VERSION})"
+echo "==> Writing SHA-256 checksum (${PKG_NAME}.sha256)..."
+shasum -a 256 "${PKG_NAME}" > "${PKG_NAME}.sha256"
+
+echo "==> Done! Built ${PWD}/${APP_DIR}, ${PWD}/${PKG_NAME}, and ${PWD}/${PKG_NAME}.sha256 (v${APP_VERSION})"

@@ -8,15 +8,20 @@ if [ $# -lt 1 ]; then
 fi
 
 VERSION="${1#v}"
+if [[ ! "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.]+)?$ ]]; then
+    echo "Error: Invalid version '${VERSION}'. Expected format like 3.1.0" >&2
+    exit 1
+fi
 MSG="${2:-Release v${VERSION}}"
 
 # Sync version into Electron package.json
-python3 - << EOF
-import json
+python3 - "${VERSION}" << 'EOF'
+import json, sys
+version = sys.argv[1]
 p = "desktop-win-linux/package.json"
 with open(p, "r") as f:
     data = json.load(f)
-data["version"] = "${VERSION}"
+data["version"] = version
 with open(p, "w") as f:
     json.dump(data, f, indent=2)
     f.write("\n")

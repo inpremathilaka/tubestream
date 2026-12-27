@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline';" />
+<title>Downloads — TubeStream</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #121216;
+    color: #f3f4f6;
+    font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    padding: 12px;
+    gap: 10px;
+  }
+  .top, .footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .tabs { display: flex; gap: 4px; }
+  button, select {
+    background: #22222a; color: #f3f4f6; border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 7px; padding: 5px 11px; font-size: 12px; cursor: pointer;
+  }
+  button.active { background: #e11d48; border-color: #fb7185; }
+  .new-dl {
+    display: none; background: #1a1a22; border: 1px solid rgba(255,255,255,0.12);
+    border-radius: 10px; padding: 10px; gap: 8px; flex-direction: column;
+  }
+  .new-dl.show { display: flex; }
+  .row-inline { display: flex; gap: 8px; align-items: center; }
+  .list { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+  .card {
+    background: #1b1b22; border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 10px; padding: 10px 12px; display: flex; align-items: center; gap: 10px;
+  }
+  .info { flex: 1; min-width: 0; }
+  .title { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { font-size: 11px; color: #9ca3af; margin-top: 3px; }
+  .bar-wrap { margin-top: 6px; height: 6px; background: rgba(255,255,255,0.1); border-radius: 4px; overflow: hidden; }
+  .bar { height: 100%; background: #3b82f6; transition: width 0.2s; }
+  .empty { text-align: center; color: #9ca3af; margin-top: 40px; font-size: 13px; }
+</style>
+</head>
+<body>
+  <div id="picker" class="new-dl">
+    <div id="picker-title" class="title">Select Download Quality</div>
+    <div class="row-inline">
+      <select id="quality-select" style="flex:1"></select>
+      <button id="btn-start-dl" class="active">Download</button>
+      <button id="btn-cancel-picker">Cancel</button>
+    </div>
+    <div class="row-inline" style="font-size:12px;color:#d1d5db;gap:14px">
+      <label><input type="checkbox" id="opt-playlist" /> Download entire playlist</label>
+      <label><input type="checkbox" id="opt-metadata" checked /> Embed cover art &amp; ID3 metadata</label>
+    </div>
+  </div>
+
+  <div class="top">
+    <div class="tabs">
+      <button id="f-all" class="active" data-filter="all">All</button>
+      <button id="f-ongoing" data-filter="ongoing">Ongoing</button>
+      <button id="f-done" data-filter="done">Completed</button>
+    </div>
+    <button id="btn-refresh">Refresh</button>
+  </div>
+
+  <div id="list" class="list"></div>
+
+  <div class="footer">
+    <span id="summary" style="font-size:12px;color:#9ca3af">0 downloads</span>
+    <div class="row-inline">
+      <button id="btn-clear">Clear Completed</button>
+      <button id="btn-open-folder">Open Folder</button>
+    </div>
+  </div>
+
+  <script src="./downloads-ui.js"></script>
+</body>
+</html>

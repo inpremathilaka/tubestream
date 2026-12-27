@@ -1,28 +1,51 @@
 {
   "name": "tubestream-desktop",
   "productName": "TubeStream",
-  "version": "3.1.0",
+  "version": "3.2.0",
   "description": "TubeStream \u2014 YouTube & YouTube Music Desktop App (Windows & Linux Edition)",
   "author": {
     "name": "Nishantha Premathilaka",
     "email": "inpremathilaka@users.noreply.github.com"
   },
-  "main": "main.js",
+  "main": "src/main/index.js",
   "scripts": {
     "start": "electron .",
+    "test": "node --test tests/*.test.js",
     "build:win": "electron-builder --win --x64",
     "build:linux": "electron-builder --linux --x64"
   },
   "dependencies": {
-    "electron-updater": "^6.3.9"
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
-    "electron": "^33.2.0",
-    "electron-builder": "^25.1.8"
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "^7.8.6"
+    },
+    "app-builder-lib": {
+      "semver": "^7.8.6",
+      "tar": "^8.2.2",
+      "minimatch": "^11.0.28"
+    },
+    "@electron/universal": {
+      "minimatch": "^11.0.28"
+    },
+    "node-gyp": {
+      "tar": "^8.2.2"
+    }
   },
   "build": {
     "appId": "com.nisha.tubestream",
     "productName": "TubeStream",
+    "extraResources": [
+      {
+        "from": "../shared/web-inject.js",
+        "to": "web-inject.js"
+      }
+    ],
     "publish": [
       {
         "provider": "github",

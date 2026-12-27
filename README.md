@@ -117,20 +117,29 @@ Tagging and pushing via `release.sh` triggers GitHub Actions to build macOS (Nat
 ## Project Structure
 
 ```text
-├── src/                        # Native macOS Swift source (AppKit, WebKit, MediaPlayer, Carbon, ServiceManagement)
-│   ├── main.swift              # Main window, toolbar, menus, Menu Bar mini-player, Launch at Login
-│   ├── Settings.swift          # Persisted preferences, themes, EQ/boost, quality, speed & Custom CSS
-│   ├── Scripts.swift           # UI themes, EQ/Booster, A–B Loop, Snapshot, Audio-Only, Ad-Skip, Media bridge
-│   ├── Bookmarks.swift         # Timestamped Bookmarks, Custom CSS Editor & Quick Search palette (⌘K)
-│   ├── MediaBridge.swift       # macOS hardware media keys, Now Playing & Dynamic Album Art Tint
-│   ├── GlobalHotKeys.swift     # System-wide Carbon hotkeys
-│   ├── Downloader.swift        # Quality, Playlist & Metadata yt-dlp download manager & history UI
-│   ├── Updater.swift           # Native macOS GitHub Releases auto-updater
-│   └── make_icon.swift         # Programmatic macOS .icns icon generator
-├── desktop-win-linux/          # Windows & Linux Electron edition (with electron-updater)
-├── .github/workflows/          # Automated multi-OS cloud build & release pipeline
-│   └── release.yml
-├── build.sh                    # Local macOS Swift app & .pkg installer builder
+├── Package.swift               # SwiftPM manifest (TubeStream, TubeStreamCore, TubeStreamWebScript, tests)
+├── shared/                     # Single-source YouTube JS/CSS injection shared by macOS & Electron
+│   ├── web-inject.js
+│   └── TubeStreamWebScript.swift
+├── macos/
+│   ├── Sources/
+│   │   ├── TubeStreamCore/     # Testable models, URLValidator, AppSettings, BookmarkStore, UpdateVerifier, YtdlpOutputParser
+│   │   └── TubeStream/         # Modular AppKit/WebKit/MediaPlayer/Carbon controllers & entry point
+│   └── Tests/
+│       └── TubeStreamCoreTests/ # XCTest unit test suite
+├── desktop-win-linux/          # Windows & Linux Electron edition (WebContentsView + electron-updater)
+│   ├── assets/                 # App & tray PNG icons
+│   ├── src/
+│   │   ├── main/               # Main process, menu, settings store, shared script loader, downloader, validators
+│   │   ├── preload/            # Strict allowlisted IPC preload bridge
+│   │   └── renderer/           # CSP-enforced UI pages & scripts (no inline scripts/handlers)
+│   └── tests/                  # Node built-in unit test suite (npm test)
+├── scripts/
+│   └── make_icon.swift         # Programmatic .icns and PNG icon generator
+├── .github/workflows/
+│   ├── ci.yml                  # PR / main test & build verification
+│   └── release.yml             # Multi-OS release & SHA-256 checksum pipeline
+├── build.sh                    # Local SwiftPM macOS app, .pkg & .sha256 builder
 ├── set_github_repo.sh          # Configures GitHub repo for macOS + Electron auto-updaters
 └── release.sh                  # Single-command version bump, tag, and cloud release push
 ```

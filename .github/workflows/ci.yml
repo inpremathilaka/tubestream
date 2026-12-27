@@ -1,0 +1,43 @@
+name: CI (Tests & Build Verification)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-macos-swift:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Swift unit tests
+        run: swift test
+
+      - name: Build macOS app bundle & verify checksum
+        run: |
+          chmod +x build.sh
+          ./build.sh
+          shasum -a 256 -c TubeStream-Installer.pkg.sha256
+
+  test-electron:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        working-directory: desktop-win-linux
+        run: npm ci
+
+      - name: Syntax check & unit tests
+        working-directory: desktop-win-linux
+        run: |
+          find src tests -name '*.js' -exec node --check {} +
+          npm test
